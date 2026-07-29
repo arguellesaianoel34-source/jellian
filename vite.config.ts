@@ -22,11 +22,18 @@ export default defineConfig({
     // With fixed names a stale index.html keeps resolving. The worst case
     // becomes serving a slightly old but internally consistent app for up to
     // ten minutes, which then self-heals — rather than a blank page.
+    // The `app` prefix is deliberate. `index.js` and `index.css` spent a while
+    // 404ing under an earlier hashed-filename build, and browsers cache a 404
+    // like any other response — so clients that requested those exact paths
+    // during that window keep serving the failure from disk and never re-ask.
+    // A cached 404 on the entry bundle cannot be recovered from inside the app,
+    // because the app never boots. Naming the outputs something that has never
+    // 404d sidesteps every such poisoned cache entry.
     rollupOptions: {
       output: {
-        entryFileNames: 'assets/[name].js',
-        chunkFileNames: 'assets/[name].js',
-        assetFileNames: 'assets/[name].[ext]',
+        entryFileNames: 'assets/app.js',
+        chunkFileNames: 'assets/app-[name].js',
+        assetFileNames: 'assets/app.[ext]',
       },
     },
   },
