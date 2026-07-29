@@ -4,7 +4,9 @@ Personal portfolio site for a General Virtual Assistant. React + TypeScript +
 Vite, styled with Tailwind CSS v4, with an optional Supabase-backed admin area
 for reviews and contact messages.
 
-**Live:** https://arguellesaianoel34-source.github.io/jellian/
+**Live:**
+- GitHub Pages — https://arguellesaianoel34-source.github.io/jellian/
+- Vercel — https://jellian-vwa1.vercel.app/
 
 ## Local development
 
@@ -41,7 +43,23 @@ Two things must be configured in the repo for a deploy to fully succeed:
    `VITE_SUPABASE_ANON_KEY`. Without them the site still builds and the public
    pages render, but the admin area and review submissions are inert.
 
-Because Pages serves the site from a subpath, `vite.config.ts` sets
-`base: '/jellian/'` and React Router uses `import.meta.env.BASE_URL` as its
-basename. To host at a domain root instead, change `base` to `'/'` — asset and
-route references all derive from it.
+### Base path
+
+The site is deployed to two hosts that mount it differently, so the base path is
+resolved at build time rather than hardcoded:
+
+| Host | Mounted at | How |
+| --- | --- | --- |
+| GitHub Pages | `/jellian/` | the workflow sets `BASE_PATH=/<repo>/` |
+| Vercel | `/` | no `BASE_PATH`, so `vite.config.ts` defaults to `/` |
+| `vite dev` | `/` | same default |
+
+Everything downstream derives from it — asset URLs via `import.meta.env.BASE_URL`
+and routing via the `basename` on `BrowserRouter` — so no other file needs to
+change when adding a host. Set `BASE_PATH` if a new host serves from a subpath.
+
+Asset filenames are pinned (`app.js`, `app.css`) rather than content-hashed.
+Pages serves every response with `max-age=600` and no way to override headers, so
+hashes buy no cache lifetime there while guaranteeing that a stale `index.html`
+requests deleted filenames. `vercel.json` sets a shorter asset cache and an SPA
+rewrite so `/admin` resolves on a refresh, which `404.html` handles on Pages.

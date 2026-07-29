@@ -31,6 +31,10 @@ jobs:
 
       - run: npm run build
         env:
+          # A project Pages site is mounted at /<repo>/, so assets and routes
+          # need that prefix. Other hosts serve from the root and use the '/'
+          # default in vite.config.ts.
+          BASE_PATH: /${{ github.event.repository.name }}/
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 

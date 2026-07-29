@@ -2,11 +2,17 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
+// Where the site is mounted depends on the host, so the base path cannot be a
+// constant. GitHub Pages serves a project site under /<repo>/, while Vercel and
+// Netlify serve from the domain root — hardcoding either one 404s every asset
+// on the other.
+//
+// Vercel sets VERCEL=1, and the Pages workflow sets BASE_PATH explicitly.
+// Defaulting to '/' keeps `vite dev` and any unknown host working.
+const base = process.env.BASE_PATH ?? '/'
+
 export default defineConfig({
-  // The site is served from https://<user>.github.io/jellian/, so every asset
-  // and route has to be prefixed. Change this to '/' when hosting at a domain
-  // root; everything else derives from it via import.meta.env.BASE_URL.
-  base: '/jellian/',
+  base,
   plugins: [react(), tailwindcss()],
   build: {
     // Stable filenames instead of per-build content hashes.
