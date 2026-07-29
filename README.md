@@ -43,4 +43,5 @@ Two things must be configured in the repo for a deploy to fully succeed:
 
 Because Pages serves the site from a subpath, `vite.config.ts` sets
 `base: '/jellian/'` and React Router uses `import.meta.env.BASE_URL` as its
-basename. To host at a domain root instead, build with `BASE_PATH=/`.
+basename. To host at a domain root instead, change `base` to `'/'` — asset and
+route references all derive from it.
