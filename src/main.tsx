@@ -5,28 +5,11 @@ import App from './App.tsx'
 import './index.css'
 
 // Admin is a separate, rarely-visited area — load it on demand so public
-// visitors never download the dashboard code.
-//
-// A deploy replaces every hashed chunk, so a browser holding a cached
-// index.html will request a chunk filename that no longer exists and the
-// import rejects with a bare 404. Reloading once picks up the fresh HTML.
-// The sessionStorage guard means a genuinely broken chunk surfaces as an error
-// instead of an infinite reload loop.
-const RELOAD_KEY = 'chunk-reload-attempted'
-
+// visitors never download the dashboard code. The chunk has a stable filename
+// (see vite.config.ts), so a cached index.html can still resolve it after a
+// deploy.
 const AdminApp = lazy(() =>
-  import('./admin/AdminApp.tsx')
-    .then((m) => {
-      sessionStorage.removeItem(RELOAD_KEY)
-      return { default: m.AdminApp }
-    })
-    .catch((error) => {
-      if (sessionStorage.getItem(RELOAD_KEY)) throw error
-      sessionStorage.setItem(RELOAD_KEY, '1')
-      window.location.reload()
-      // Never resolves — the reload takes over before React can render.
-      return new Promise<never>(() => {})
-    }),
+  import('./admin/AdminApp.tsx').then((m) => ({ default: m.AdminApp })),
 )
 
 createRoot(document.getElementById('root')!).render(
