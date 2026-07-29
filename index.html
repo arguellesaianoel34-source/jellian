@@ -3,11 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- GitHub Pages serves HTML with max-age=600 and offers no way to override
+         the header. A cached index.html points at hashed asset filenames that a
+         later deploy deletes, so the page loads and then 404s on its own JS/CSS.
+         These force a revalidation of the HTML shell; the hashed assets it
+         references stay immutable and cacheable. -->
+    <meta http-equiv="Cache-Control" content="no-cache, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
     <title>Jelian Grace Dela Cruz — General Virtual Assistant</title>
     <meta
       name="description"
       content="Detail-oriented General Virtual Assistant with 5+ years of experience in administrative support, customer service, lead generation, CRM management, and social media."
     />
+    <!-- Declaring an icon stops the browser from probing /favicon.ico at the
+         domain root, which 404s on a project Pages site. -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
