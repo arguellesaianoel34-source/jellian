@@ -1,0 +1,45 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+
+const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
+const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+
+/**
+ * True only when both env vars are present. The public site is designed to work
+ * without Supabase (falling back to seeded/static data), so components should
+ * check this before calling the client.
+ */
+export const isSupabaseConfigured = Boolean(url && anonKey)
+
+/**
+ * The shared Supabase client, or null when env vars are missing. Using a nullable
+ * client keeps the app from crashing at import time before you've added the key.
+ */
+export const supabase: SupabaseClient | null = isSupabaseConfigured
+  ? createClient(url!, anonKey!)
+  : null
+
+// ----- Shared row types -----
+
+export interface ReviewRow {
+  id: string
+  name: string
+  rating: number
+  comment: string
+  approved: boolean
+  created_at: string
+}
+
+export interface MessageRow {
+  id: string
+  name: string
+  email: string
+  message: string
+  read: boolean
+  created_at: string
+}
+
+export interface SiteContentRow {
+  key: string
+  value: unknown
+  updated_at: string
+}

@@ -1,0 +1,155 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-display: 'Fraunces', Georgia, serif;
+
+  /* Warm editorial palette — cream paper, warm ink, terracotta accent */
+  --color-bg: #faf6f0;
+  --color-bg-alt: #f3ece1;
+  --color-surface: #fffdf9;
+  --color-surface-2: #ede4d6;
+  --color-ink: #2b2620;
+  --color-ink-dim: #7a7266;
+  /* Single accent color used sparingly */
+  --color-brand: #b8543a;
+  --color-brand-2: #cf6a4a;
+  --color-accent: #7c8a5e;
+  --color-line: rgba(43, 38, 32, 0.12);
+}
+
+/* Full-width fluid container: spans the entire viewport, padding scales with it. */
+@utility container-full {
+  width: 100%;
+  padding-inline: clamp(1.25rem, 5vw, 6rem);
+}
+
+/* Full-width section that also caps ultra-wide content for readability without a narrow column. */
+@utility inner-wide {
+  width: 100%;
+  max-width: 1760px;
+  margin-inline: auto;
+}
+
+html {
+  scroll-behavior: smooth;
+  /* Snap each section to the top as the user scrolls — proximity keeps long
+     sections from fighting the scroll. scroll-padding offsets the fixed navbar. */
+  scroll-snap-type: y proximity;
+  scroll-padding-top: 4.5rem;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* Each top-level section snaps to its start edge and shows a hairline cut. */
+main > section {
+  scroll-snap-align: start;
+  scroll-snap-stop: normal;
+  border-top: 1px solid var(--color-line);
+}
+main > section:first-child {
+  border-top: 0;
+}
+
+::selection {
+  background: var(--color-brand);
+  color: #fff;
+}
+
+/* ===== Keyframe animations ===== */
+@keyframes blob {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(4%, -6%) scale(1.08); }
+  66% { transform: translate(-4%, 4%) scale(0.94); }
+}
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+@keyframes shimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+@keyframes bounce-soft {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(6px); }
+}
+
+.animate-blob { animation: blob 18s ease-in-out infinite; }
+.animate-float { animation: float 6s ease-in-out infinite; }
+.animate-bounce-soft { animation: bounce-soft 1.8s ease-in-out infinite; }
+
+/* Editorial name treatment — calm solid accent, no animation */
+.text-shimmer {
+  color: var(--color-brand);
+}
+
+/* Animated underline for nav links */
+.link-underline {
+  position: relative;
+}
+.link-underline::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -4px;
+  height: 2px;
+  width: 100%;
+  background: var(--color-brand);
+  transform: scaleX(0);
+  transform-origin: right;
+  transition: transform 0.3s ease;
+}
+.link-underline:hover::after {
+  transform: scaleX(1);
+  transform-origin: left;
+}
+
+/* Respect users who prefer reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Subtle dotted grid overlay used behind sections */
+.bg-grid {
+  background-image: radial-gradient(rgba(43, 38, 32, 0.06) 1px, transparent 1px);
+  background-size: 26px 26px;
+}
+
+/* Thin editorial rule used under section eyebrows */
+.rule-accent::before {
+  content: '';
+  display: inline-block;
+  width: 2.25rem;
+  height: 1px;
+  margin-right: 0.75rem;
+  vertical-align: middle;
+  background: var(--color-brand);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+::-webkit-scrollbar-track {
+  background: var(--color-bg);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-surface-2);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-brand);
+}

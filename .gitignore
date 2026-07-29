@@ -1,0 +1,19 @@
+node_modules
+dist
+*.local
+.DS_Store
+tsconfig.tsbuildinfo
+
+# Working files kept in the project root — the app only uses the copies in
+# public/, so these stay out of the repo.
+/background.png
+/stand.png
+/ChatGPT Image*.png
+/5a0O0.jpg
+/cmV7R.jpg
+/Virtual-Assistant-Resume-Update.pdf
+
+# Environment secrets — never commit
+.env
+.env.*
+!.env.example

@@ -1,0 +1,127 @@
+-- ============================================================================
+--  Jelian Portfolio — Supabase schema + Row-Level Security
+--  Run this in: Supabase Dashboard → SQL Editor → New query → Run
+-- ============================================================================
+--  Security model:
+--   * Anyone (anon) may SUBMIT a review or a contact message.
+--   * Anyone may READ only APPROVED reviews, and all site content.
+--   * Only an AUTHENTICATED admin (you, signed in via Supabase Auth) may read
+--     everything, approve/hide/delete reviews, read/delete messages, and edit
+--     site content.
+-- ============================================================================
+
+-- ---------- Reviews ----------
+create table if not exists public.reviews (
+  id         uuid primary key default gen_random_uuid(),
+  name       text not null default 'Anonymous',
+  rating     smallint not null check (rating between 1 and 5),
+  comment    text not null check (char_length(comment) <= 400),
+  approved   boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+-- ---------- Contact messages ----------
+create table if not exists public.messages (
+  id         uuid primary key default gen_random_uuid(),
+  name       text not null,
+  email      text not null,
+  message    text not null check (char_length(message) <= 2000),
+  read       boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+-- ---------- Editable site content (key/value JSON) ----------
+create table if not exists public.site_content (
+  key        text primary key,
+  value      jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+-- ============================================================================
+--  Enable Row-Level Security
+-- ============================================================================
+alter table public.reviews       enable row level security;
+alter table public.messages      enable row level security;
+alter table public.site_content  enable row level security;
+
+-- ---------- Reviews policies ----------
+-- Public can read only approved reviews.
+drop policy if exists "reviews public read approved" on public.reviews;
+create policy "reviews public read approved"
+  on public.reviews for select
+  using (approved = true);
+
+-- Public can submit a review (always created unapproved — default false).
+drop policy if exists "reviews public insert" on public.reviews;
+create policy "reviews public insert"
+  on public.reviews for insert
+  with check (approved = false);
+
+-- Admin (any authenticated user) can read everything.
+drop policy if exists "reviews admin read" on public.reviews;
+create policy "reviews admin read"
+  on public.reviews for select
+  to authenticated
+  using (true);
+
+-- Admin can update (approve/hide) and delete.
+drop policy if exists "reviews admin update" on public.reviews;
+create policy "reviews admin update"
+  on public.reviews for update
+  to authenticated
+  using (true) with check (true);
+
+drop policy if exists "reviews admin delete" on public.reviews;
+create policy "reviews admin delete"
+  on public.reviews for delete
+  to authenticated
+  using (true);
+
+-- ---------- Messages policies ----------
+-- Public can submit a contact message.
+drop policy if exists "messages public insert" on public.messages;
+create policy "messages public insert"
+  on public.messages for insert
+  with check (true);
+
+-- Only admin can read / update / delete messages.
+drop policy if exists "messages admin read" on public.messages;
+create policy "messages admin read"
+  on public.messages for select
+  to authenticated
+  using (true);
+
+drop policy if exists "messages admin update" on public.messages;
+create policy "messages admin update"
+  on public.messages for update
+  to authenticated
+  using (true) with check (true);
+
+drop policy if exists "messages admin delete" on public.messages;
+create policy "messages admin delete"
+  on public.messages for delete
+  to authenticated
+  using (true);
+
+-- ---------- Site content policies ----------
+-- Public can read all content.
+drop policy if exists "content public read" on public.site_content;
+create policy "content public read"
+  on public.site_content for select
+  using (true);
+
+-- Only admin can insert / update / delete content.
+drop policy if exists "content admin write" on public.site_content;
+create policy "content admin write"
+  on public.site_content for all
+  to authenticated
+  using (true) with check (true);
+
+-- ============================================================================
+--  Optional: seed a few approved reviews so the section isn't empty
+-- ============================================================================
+insert into public.reviews (name, rating, comment, approved, created_at) values
+  ('Maria S.', 5, 'Jelian is incredibly organized and responsive. She handled our calendar and inbox flawlessly.', true, '2026-05-12T09:00:00Z'),
+  ('David R.', 5, 'Great CRM and lead-gen support. Our pipeline has never been cleaner. Highly recommend!', true, '2026-06-03T14:30:00Z'),
+  ('Grace T.', 4, 'Reliable and adaptable. Picked up our tools quickly and kept everything running smoothly.', true, '2026-06-21T11:15:00Z')
+on conflict do nothing;
