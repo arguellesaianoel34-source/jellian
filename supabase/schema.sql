@@ -8,12 +8,14 @@
 --   * Only an AUTHENTICATED admin (you, signed in via Supabase Auth) may read
 --     everything, approve/hide/delete reviews, read/delete messages, and edit
 --     site content.
+--   * IMPORTANT: Disable "Allow new users to sign up" in Supabase Dashboard →
+--     Authentication → Providers → Email so strangers cannot self-register.
 -- ============================================================================
 
 -- ---------- Reviews ----------
 create table if not exists public.reviews (
   id         uuid primary key default gen_random_uuid(),
-  name       text not null default 'Anonymous',
+  name       text not null default 'Anonymous' check (char_length(name) <= 100),
   rating     smallint not null check (rating between 1 and 5),
   comment    text not null check (char_length(comment) <= 400),
   approved   boolean not null default false,
@@ -23,8 +25,8 @@ create table if not exists public.reviews (
 -- ---------- Contact messages ----------
 create table if not exists public.messages (
   id         uuid primary key default gen_random_uuid(),
-  name       text not null,
-  email      text not null,
+  name       text not null check (char_length(name) <= 120),
+  email      text not null check (char_length(email) <= 254),
   message    text not null check (char_length(message) <= 2000),
   read       boolean not null default false,
   created_at timestamptz not null default now()
@@ -78,11 +80,11 @@ create policy "reviews admin delete"
   using (true);
 
 -- ---------- Messages policies ----------
--- Public can submit a contact message.
+-- Public can submit a contact message (always starts unread).
 drop policy if exists "messages public insert" on public.messages;
 create policy "messages public insert"
   on public.messages for insert
-  with check (true);
+  with check (read = false);
 
 -- Only admin can read / update / delete messages.
 drop policy if exists "messages admin read" on public.messages;

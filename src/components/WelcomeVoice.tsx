@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Volume2, VolumeX, X } from 'lucide-react'
-import { profile } from '../data/content'
+import { useSiteProfile } from '../lib/useSiteContent'
 
 const DISMISS_KEY = 'welcome-voice-dismissed'
 
@@ -11,6 +11,7 @@ const DISMISS_KEY = 'welcome-voice-dismissed'
  * invites the visitor to tap once; the choice is remembered per browser.
  */
 export function WelcomeVoice() {
+  const liveProfile = useSiteProfile()
   const supported = typeof window !== 'undefined' && 'speechSynthesis' in window
   const [speaking, setSpeaking] = useState(false)
   const [showPrompt, setShowPrompt] = useState(false)
@@ -30,7 +31,7 @@ export function WelcomeVoice() {
 
   const speak = () => {
     const synth = window.speechSynthesis
-    const u = new SpeechSynthesisUtterance(profile.welcomeMessage)
+    const u = new SpeechSynthesisUtterance(liveProfile.welcomeMessage)
     u.rate = 0.98
     u.pitch = 1.05
     // Prefer a natural English voice if one is installed.
@@ -68,7 +69,7 @@ export function WelcomeVoice() {
   if (!supported) return null
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end gap-3">
+    <div className="fixed bottom-6 left-6 z-50 flex flex-col items-start gap-3">
       <AnimatePresence>
         {showPrompt && (
           <motion.div

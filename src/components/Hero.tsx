@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion'
 import { ChevronDown, Download, Mail, MapPin, Phone } from 'lucide-react'
 import { profile, stats } from '../data/content'
+import { useSiteProfile } from '../lib/useSiteContent'
 import { CountUp } from './CountUp'
 import { Parallax } from './Parallax'
 
@@ -14,23 +15,25 @@ const item = {
 }
 
 export function Hero() {
+  const liveProfile = useSiteProfile()
+
   return (
     <section
       id="home"
       className="container-full relative flex min-h-screen items-center overflow-hidden pb-20 pt-32"
     >
-      {/* Background image with a soft cream wash so editorial text stays readable */}
+      {/* Background image with subtle blur and directional cream wash for crisp text readability */}
       <div aria-hidden className="absolute inset-0 -z-20">
         <img
-          src={`${import.meta.env.BASE_URL}background.png`}
+          src={`${import.meta.env.BASE_URL}hero-background.jpg`}
           alt=""
-          className="h-full w-full object-cover"
+          className="h-full w-full scale-[1.02] object-cover object-top blur-[2px]"
         />
         <div
           className="absolute inset-0"
           style={{
             background:
-              'linear-gradient(180deg, rgba(250,246,240,0.82) 0%, rgba(250,246,240,0.68) 45%, rgba(243,236,225,0.9) 100%)',
+              'linear-gradient(90deg, rgba(250,246,240,0.92) 0%, rgba(250,246,240,0.82) 50%, rgba(250,246,240,0.68) 100%), linear-gradient(180deg, rgba(250,246,240,0.65) 0%, rgba(250,246,240,0.2) 50%, rgba(243,236,225,0.92) 100%)',
           }}
         />
       </div>
@@ -56,13 +59,13 @@ export function Hero() {
             variants={item}
             className="rule-accent mb-6 text-sm font-medium uppercase tracking-[0.18em] text-brand"
           >
-            {profile.role}
+            {liveProfile.role}
           </motion.p>
           <motion.h1
             variants={item}
             className="mb-8 font-display text-5xl font-normal leading-[1.06] tracking-tight text-ink sm:text-6xl lg:text-[4.75rem]"
           >
-            Hi, I'm <span className="italic text-brand">{profile.firstName}</span>
+            Hi, I'm <span className="italic text-brand">{liveProfile.firstName}</span>
             <br />
             Dela Cruz
           </motion.h1>
@@ -106,27 +109,31 @@ export function Hero() {
         <Parallax offset={-36} className="w-full">
         <motion.div
           variants={item}
-          className="mx-auto w-full max-w-md rounded-2xl border border-line bg-surface p-9 shadow-sm"
+          className="mx-auto w-full max-w-md rounded-2xl border border-line bg-surface/95 p-9 shadow-md backdrop-blur-md"
         >
-          <div className="mx-auto mb-6 grid h-24 w-24 place-items-center rounded-full bg-brand font-display text-3xl font-semibold text-white">
-            {profile.initials}
+          <div className="mx-auto mb-6 h-24 w-24 overflow-hidden rounded-full border-2 border-brand/25 bg-surface shadow-sm">
+            <img
+              src={`${import.meta.env.BASE_URL}profile-avatar.jpg`}
+              alt={liveProfile.name}
+              className="h-full w-full origin-top scale-125 object-cover object-top"
+            />
           </div>
-          <h3 className="text-center font-display text-2xl text-ink">{profile.name}</h3>
-          <p className="mb-7 text-center font-medium text-brand">{profile.role}</p>
+          <h3 className="text-center font-display text-2xl text-ink">{liveProfile.name}</h3>
+          <p className="mb-7 text-center font-medium text-brand">{liveProfile.role}</p>
           <ul className="mb-7 space-y-3.5 text-left text-sm text-ink-dim">
             <li className="flex items-center gap-3">
-              <MapPin size={18} className="shrink-0 text-brand" /> {profile.location}
+              <MapPin size={18} className="shrink-0 text-brand" /> {liveProfile.location}
             </li>
             <li className="flex items-center gap-3">
-              <Mail size={18} className="shrink-0 text-brand" /> {profile.email}
+              <Mail size={18} className="shrink-0 text-brand" /> {liveProfile.email}
             </li>
             <li className="flex items-center gap-3">
-              <Phone size={18} className="shrink-0 text-brand" /> {profile.phone}
+              <Phone size={18} className="shrink-0 text-brand" /> {liveProfile.phone}
             </li>
           </ul>
           <a
             href="#contact"
-            className="block w-full rounded-full bg-brand py-3.5 text-center font-semibold text-white transition-colors hover:bg-brand-2"
+            className="block w-full rounded-full border border-brand py-3.5 text-center font-semibold text-brand transition-colors hover:bg-brand hover:text-white"
           >
             Get in Touch
           </a>

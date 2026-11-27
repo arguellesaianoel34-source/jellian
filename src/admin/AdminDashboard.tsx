@@ -1,22 +1,48 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
+  ArrowRight,
+  Bot,
   Check,
+  CheckCheck,
   EyeOff,
+  FileEdit,
+  GitBranch,
   Inbox,
+  KeyRound,
+  LayoutDashboard,
   LogOut,
   Mail,
   MailOpen,
+  Menu,
+  MessageSquare,
+  Plus,
   RefreshCw,
+  Reply,
+  RotateCcw,
+  Save,
+  Search,
   Star,
   Trash2,
+  X,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { supabase, type MessageRow, type ReviewRow } from '../lib/supabase'
+import {
+  defaultChatAutomation,
+  defaultEditableProfile,
+  setCachedChatAutomation,
+  setCachedProfile,
+  type ChatAutomationRule,
+  type EditableChatAutomation,
+  type EditableProfile,
+} from '../lib/useSiteContent'
 import { profile } from '../data/content'
 
-type Tab = 'reviews' | 'messages'
+type Tab = 'dashboard' | 'reviews' | 'messages' | 'content' | 'automation' | 'account'
+type ReviewFilter = 'all' | 'pending' | 'approved'
+type MessageFilter = 'all' | 'unread' | 'read'
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString(undefined, {
@@ -29,20 +55,39 @@ function formatDate(iso: string): string {
 }
 
 export function AdminDashboard({ session }: { session: Session }) {
-  const [tab, setTab] = useState<Tab>('reviews')
+  const [tab, setTab] = useState<Tab>('dashboard')
+  const [sidebarOpen, setSidebarOpen] = useState(false)
   const [reviews, setReviews] = useState<ReviewRow[]>([])
   const [messages, setMessages] = useState<MessageRow[]>([])
+  const [siteProfile, setSiteProfile] = useState<EditableProfile>(defaultEditableProfile)
+  const [chatAutomation, setChatAutomation] =
+    useState<EditableChatAutomation>(defaultChatAutomation)
   const [loading, setLoading] = useState(true)
 
   const load = useCallback(async () => {
     if (!supabase) return
     setLoading(true)
-    const [rv, ms] = await Promise.all([
+    const [rv, ms, sc, ca] = await Promise.all([
       supabase.from('reviews').select('*').order('created_at', { ascending: false }),
       supabase.from('messages').select('*').order('created_at', { ascending: false }),
+      supabase.from('site_content').select('value').eq('key', 'profile').maybeSingle(),
+      supabase.from('site_content').select('value').eq('key', 'chat_automation').maybeSingle(),
     ])
     if (rv.data) setReviews(rv.data)
     if (ms.data) setMessages(ms.data)
+    if (sc.data?.value && typeof sc.data.value === 'object') {
+      const merged = { ...defaultEditableProfile, ...(sc.data.value as Partial<EditableProfile>) }
+      setSiteProfile(merged)
+      setCachedProfile(merged)
+    }
+    if (ca.data?.value && typeof ca.data.value === 'object') {
+      const mergedAuto = {
+        ...defaultChatAutomation,
+        ...(ca.data.value as Partial<EditableChatAutomation>),
+      }
+      setChatAutomation(mergedAuto)
+      setCachedChatAutomation(mergedAuto)
+    }
     setLoading(false)
   }, [])
 
@@ -54,24 +99,69 @@ export function AdminDashboard({ session }: { session: Session }) {
   const setApproved = async (id: string, approved: boolean) => {
     if (!supabase) return
     setReviews((rs) => rs.map((r) => (r.id === id ? { ...r, approved } : r)))
-    await supabase.from('reviews').update({ approved }).eq('id', id)
+    const { error } = await supabase.from('reviews').update({ approved }).eq('id', id)
+    if (error) load()
   }
   const deleteReview = async (id: string) => {
     if (!supabase) return
     setReviews((rs) => rs.filter((r) => r.id !== id))
-    await supabase.from('reviews').delete().eq('id', id)
+    const { error } = await supabase.from('reviews').delete().eq('id', id)
+    if (error) load()
   }
 
   // ----- Message actions -----
   const setRead = async (id: string, read: boolean) => {
     if (!supabase) return
     setMessages((ms) => ms.map((m) => (m.id === id ? { ...m, read } : m)))
-    await supabase.from('messages').update({ read }).eq('id', id)
+    const { error } = await supabase.from('messages').update({ read }).eq('id', id)
+    if (error) load()
+  }
+  const markAllRead = async () => {
+    if (!supabase) return
+    const unreadIds = messages.filter((m) => !m.read).map((m) => m.id)
+    if (unreadIds.length === 0) return
+    setMessages((ms) => ms.map((m) => ({ ...m, read: true })))
+    const { error } = await supabase.from('messages').update({ read: true }).in('id', unreadIds)
+    if (error) load()
   }
   const deleteMessage = async (id: string) => {
     if (!supabase) return
     setMessages((ms) => ms.filter((m) => m.id !== id))
-    await supabase.from('messages').delete().eq('id', id)
+    const { error } = await supabase.from('messages').delete().eq('id', id)
+    if (error) load()
+  }
+
+  // ----- Site content save -----
+  const saveProfile = async (next: EditableProfile): Promise<boolean> => {
+    if (!supabase) return false
+    const { error } = await supabase.from('site_content').upsert(
+      {
+        key: 'profile',
+        value: next,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'key' },
+    )
+    if (error) return false
+    setSiteProfile(next)
+    setCachedProfile(next)
+    return true
+  }
+
+  const saveChatAutomation = async (next: EditableChatAutomation): Promise<boolean> => {
+    if (!supabase) return false
+    const { error } = await supabase.from('site_content').upsert(
+      {
+        key: 'chat_automation',
+        value: next,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'key' },
+    )
+    if (error) return false
+    setChatAutomation(next)
+    setCachedChatAutomation(next)
+    return true
   }
 
   const signOut = async () => {
@@ -80,81 +170,362 @@ export function AdminDashboard({ session }: { session: Session }) {
 
   const pendingReviews = reviews.filter((r) => !r.approved).length
   const unreadMessages = messages.filter((m) => !m.read).length
+  const avgRating = useMemo(() => {
+    const approved = reviews.filter((r) => r.approved)
+    if (approved.length === 0) return '—'
+    const sum = approved.reduce((acc, r) => acc + r.rating, 0)
+    return `${(sum / approved.length).toFixed(1)} ★`
+  }, [reviews])
 
-  return (
-    <div className="min-h-screen bg-bg">
-      {/* Top bar */}
-      <header className="sticky top-0 z-10 border-b border-line bg-surface/90 backdrop-blur-xl">
-        <div className="container-full inner-wide flex items-center justify-between py-4">
-          <div>
+  const selectTab = (next: Tab) => {
+    setTab(next)
+    setSidebarOpen(false)
+  }
+
+  const sectionTitle =
+    tab === 'dashboard'
+      ? 'Dashboard'
+      : tab === 'reviews'
+        ? 'Reviews'
+        : tab === 'messages'
+          ? 'Messages'
+          : tab === 'content'
+            ? 'Site Content'
+            : tab === 'automation'
+              ? 'Chat Automation'
+              : 'Account & Security'
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col justify-between p-5">
+      <div>
+        <div className="mb-8 flex items-center justify-between">
+          <div className="min-w-0">
             <h1 className="font-display text-xl text-ink">
               Admin<span className="text-brand">.</span>
             </h1>
-            <p className="text-xs text-ink-dim">{session.user.email}</p>
+            <p className="truncate text-xs text-ink-dim">{session.user.email}</p>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={load}
-              className="flex items-center gap-1.5 rounded-full border border-line px-3.5 py-2 text-sm font-medium text-ink-dim transition-colors hover:border-brand hover:text-ink"
-            >
-              <RefreshCw size={15} className={loading ? 'animate-spin' : ''} /> Refresh
-            </button>
-            <Link
-              to="/"
-              className="hidden rounded-full border border-line px-3.5 py-2 text-sm font-medium text-ink-dim transition-colors hover:border-brand hover:text-ink sm:block"
-            >
-              View site
-            </Link>
-            <button
-              onClick={signOut}
-              className="flex items-center gap-1.5 rounded-full bg-brand px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-2"
-            >
-              <LogOut size={15} /> Sign out
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="container-full inner-wide py-8">
-        {/* Stats */}
-        <div className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <StatCard label="Total reviews" value={reviews.length} />
-          <StatCard label="Pending review" value={pendingReviews} accent={pendingReviews > 0} />
-          <StatCard label="Messages" value={messages.length} />
-          <StatCard label="Unread" value={unreadMessages} accent={unreadMessages > 0} />
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Close menu"
+            className="rounded-full p-1.5 text-ink-dim hover:bg-bg hover:text-ink lg:hidden"
+          >
+            <X size={18} />
+          </button>
         </div>
 
-        {/* Tabs */}
-        <div className="mb-6 flex gap-2">
-          <TabButton active={tab === 'reviews'} onClick={() => setTab('reviews')}>
-            <Star size={16} /> Reviews
+        <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-dim/70">
+          Menu
+        </p>
+        <nav className="flex flex-col gap-1.5" aria-label="Admin navigation">
+          <SidebarLink active={tab === 'dashboard'} onClick={() => selectTab('dashboard')}>
+            <LayoutDashboard size={17} />
+            <span className="flex-1 text-left">Dashboard</span>
+          </SidebarLink>
+          <SidebarLink active={tab === 'reviews'} onClick={() => selectTab('reviews')}>
+            <Star size={17} />
+            <span className="flex-1 text-left">Reviews</span>
             {pendingReviews > 0 && <Badge>{pendingReviews}</Badge>}
-          </TabButton>
-          <TabButton active={tab === 'messages'} onClick={() => setTab('messages')}>
-            <Inbox size={16} /> Messages
+          </SidebarLink>
+          <SidebarLink active={tab === 'messages'} onClick={() => selectTab('messages')}>
+            <Inbox size={17} />
+            <span className="flex-1 text-left">Messages</span>
             {unreadMessages > 0 && <Badge>{unreadMessages}</Badge>}
-          </TabButton>
-        </div>
+          </SidebarLink>
+          <SidebarLink active={tab === 'content'} onClick={() => selectTab('content')}>
+            <FileEdit size={17} />
+            <span className="flex-1 text-left">Site Content</span>
+          </SidebarLink>
+          <SidebarLink active={tab === 'automation'} onClick={() => selectTab('automation')}>
+            <Bot size={17} />
+            <span className="flex-1 text-left">Automation</span>
+          </SidebarLink>
+          <SidebarLink active={tab === 'account'} onClick={() => selectTab('account')}>
+            <KeyRound size={17} />
+            <span className="flex-1 text-left">Account</span>
+          </SidebarLink>
+        </nav>
+      </div>
 
-        {loading ? (
-          <div className="flex justify-center py-20">
-            <div className="h-7 w-7 animate-spin rounded-full border-2 border-line border-t-brand" />
-          </div>
-        ) : tab === 'reviews' ? (
-          <ReviewsPanel
-            reviews={reviews}
-            onApprove={(id) => setApproved(id, true)}
-            onHide={(id) => setApproved(id, false)}
-            onDelete={deleteReview}
-          />
-        ) : (
-          <MessagesPanel
-            messages={messages}
-            onToggleRead={(id, read) => setRead(id, read)}
-            onDelete={deleteMessage}
-          />
+      <div className="flex flex-col gap-2 border-t border-line pt-4">
+        <button
+          type="button"
+          onClick={load}
+          className="flex w-full items-center gap-2.5 rounded-xl border border-line px-3.5 py-2.5 text-sm font-medium text-ink-dim transition-colors hover:border-brand hover:text-ink"
+        >
+          <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> Refresh data
+        </button>
+        <Link
+          to="/"
+          className="flex w-full items-center gap-2.5 rounded-xl border border-line px-3.5 py-2.5 text-sm font-medium text-ink-dim transition-colors hover:border-brand hover:text-ink"
+        >
+          View live site
+        </Link>
+        <button
+          type="button"
+          onClick={signOut}
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-3.5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-2"
+        >
+          <LogOut size={16} /> Sign out
+        </button>
+      </div>
+    </div>
+  )
+
+  return (
+    <div className="flex min-h-screen bg-bg">
+      {/* Desktop sidebar */}
+      <aside className="hidden w-64 shrink-0 border-r border-line bg-surface lg:sticky lg:top-0 lg:block lg:h-screen">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile drawer */}
+      <AnimatePresence>
+        {sidebarOpen && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setSidebarOpen(false)}
+              className="fixed inset-0 z-40 bg-ink/30 backdrop-blur-xs lg:hidden"
+            />
+            <motion.aside
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+              className="fixed inset-y-0 left-0 z-50 w-72 border-r border-line bg-surface shadow-xl lg:hidden"
+            >
+              {sidebarContent}
+            </motion.aside>
+          </>
         )}
-      </main>
+      </AnimatePresence>
+
+      {/* Main area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Mobile top bar */}
+        <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-surface/90 px-5 py-3.5 backdrop-blur-xl lg:hidden">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open menu"
+              className="rounded-xl border border-line p-2 text-ink-dim hover:border-brand hover:text-ink"
+            >
+              <Menu size={18} />
+            </button>
+            <h1 className="font-display text-lg text-ink">
+              Admin<span className="text-brand">.</span>
+            </h1>
+          </div>
+          <button
+            type="button"
+            onClick={load}
+            aria-label="Refresh"
+            className="rounded-full border border-line p-2 text-ink-dim hover:border-brand hover:text-ink"
+          >
+            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+          </button>
+        </header>
+
+        <main className="w-full flex-1 px-5 py-8 sm:px-8 lg:px-10">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-2xl text-ink sm:text-3xl">{sectionTitle}</h2>
+          </div>
+
+          {loading ? (
+            <div className="flex justify-center py-20">
+              <div className="h-7 w-7 animate-spin rounded-full border-2 border-line border-t-brand" />
+            </div>
+          ) : tab === 'dashboard' ? (
+            <DashboardPanel
+              reviews={reviews}
+              messages={messages}
+              pendingReviews={pendingReviews}
+              unreadMessages={unreadMessages}
+              avgRating={avgRating}
+              onNavigate={selectTab}
+              onApprove={(id) => setApproved(id, true)}
+              onHide={(id) => setApproved(id, false)}
+              onToggleRead={(id, read) => setRead(id, read)}
+            />
+          ) : tab === 'reviews' ? (
+            <ReviewsPanel
+              reviews={reviews}
+              onApprove={(id) => setApproved(id, true)}
+              onHide={(id) => setApproved(id, false)}
+              onDelete={deleteReview}
+            />
+          ) : tab === 'messages' ? (
+            <MessagesPanel
+              messages={messages}
+              onToggleRead={(id, read) => setRead(id, read)}
+              onMarkAllRead={markAllRead}
+              onDelete={deleteMessage}
+            />
+          ) : tab === 'content' ? (
+            <SiteContentPanel initial={siteProfile} onSave={saveProfile} />
+          ) : tab === 'automation' ? (
+            <AutomationPanel initial={chatAutomation} onSave={saveChatAutomation} />
+          ) : (
+            <AccountPanel email={session.user.email ?? ''} />
+          )}
+        </main>
+      </div>
+    </div>
+  )
+}
+
+// ----- Dashboard overview panel -----
+function DashboardPanel({
+  reviews,
+  messages,
+  pendingReviews,
+  unreadMessages,
+  avgRating,
+  onNavigate,
+  onApprove,
+  onHide,
+  onToggleRead,
+}: {
+  reviews: ReviewRow[]
+  messages: MessageRow[]
+  pendingReviews: number
+  unreadMessages: number
+  avgRating: string
+  onNavigate: (tab: Tab) => void
+  onApprove: (id: string) => void
+  onHide: (id: string) => void
+  onToggleRead: (id: string, read: boolean) => void
+}) {
+  const recentReviews = reviews.slice(0, 5)
+  const recentMessages = messages.slice(0, 5)
+
+  return (
+    <div className="flex flex-col gap-8">
+      {/* Stats */}
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-5">
+        <StatCard label="Total reviews" value={reviews.length} />
+        <StatCard label="Pending review" value={pendingReviews} accent={pendingReviews > 0} />
+        <StatCard label="Avg. rating" value={avgRating} />
+        <StatCard label="Messages" value={messages.length} />
+        <StatCard label="Unread" value={unreadMessages} accent={unreadMessages > 0} />
+      </div>
+
+      {/* Overview columns */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        {/* Recent reviews */}
+        <section className="rounded-2xl border border-line bg-surface p-6">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-lg text-ink">Recent Reviews</h3>
+              <p className="text-xs text-ink-dim">Latest client feedback &amp; approvals</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('reviews')}
+              className="text-xs font-semibold text-brand hover:underline"
+            >
+              View all →
+            </button>
+          </div>
+          {recentReviews.length === 0 ? (
+            <Empty label="No reviews yet." />
+          ) : (
+            <div className="flex flex-col divide-y divide-line">
+              {recentReviews.map((r) => (
+                <div key={r.id} className="flex items-start justify-between gap-3 py-3.5 first:pt-0 last:pb-0">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-ink">{r.name}</span>
+                      <span className="text-xs text-accent">{'★'.repeat(r.rating)}</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                          r.approved ? 'bg-accent/15 text-accent' : 'bg-brand/10 text-brand'
+                        }`}
+                      >
+                        {r.approved ? 'Approved' : 'Pending'}
+                      </span>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-xs text-ink-dim">{r.comment}</p>
+                  </div>
+                  <div className="shrink-0">
+                    {!r.approved ? (
+                      <IconAction title="Approve" accent onClick={() => onApprove(r.id)}>
+                        <Check size={15} />
+                      </IconAction>
+                    ) : (
+                      <IconAction title="Hide" onClick={() => onHide(r.id)}>
+                        <EyeOff size={15} />
+                      </IconAction>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Recent messages */}
+        <section className="rounded-2xl border border-line bg-surface p-6">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-lg text-ink">Recent Messages</h3>
+              <p className="text-xs text-ink-dim">Latest inquiries from your contact form</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('messages')}
+              className="text-xs font-semibold text-brand hover:underline"
+            >
+              View all →
+            </button>
+          </div>
+          {recentMessages.length === 0 ? (
+            <Empty label="No messages yet." />
+          ) : (
+            <div className="flex flex-col divide-y divide-line">
+              {recentMessages.map((m) => (
+                <div key={m.id} className="flex items-start justify-between gap-3 py-3.5 first:pt-0 last:pb-0">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-ink">{m.name}</span>
+                      {!m.read && (
+                        <span className="rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-medium text-brand">
+                          New
+                        </span>
+                      )}
+                      <span className="truncate text-xs text-ink-dim">{m.email}</span>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-xs text-ink-dim">{m.message}</p>
+                  </div>
+                  <div className="flex shrink-0 gap-1.5">
+                    <a
+                      href={`mailto:${m.email}?subject=${encodeURIComponent(
+                        `Re: your message to ${profile.name}`,
+                      )}`}
+                      title="Reply via email"
+                      aria-label="Reply via email"
+                      className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-ink-dim transition-colors hover:border-brand hover:text-brand"
+                    >
+                      <Reply size={15} />
+                    </a>
+                    <IconAction
+                      title={m.read ? 'Mark unread' : 'Mark read'}
+                      onClick={() => onToggleRead(m.id, !m.read)}
+                    >
+                      {m.read ? <Mail size={15} /> : <MailOpen size={15} />}
+                    </IconAction>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   )
 }
@@ -171,64 +542,89 @@ function ReviewsPanel({
   onHide: (id: string) => void
   onDelete: (id: string) => void
 }) {
+  const [filter, setFilter] = useState<ReviewFilter>('all')
+  const [query, setQuery] = useState('')
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return reviews.filter((r) => {
+      if (filter === 'pending' && r.approved) return false
+      if (filter === 'approved' && !r.approved) return false
+      if (!q) return true
+      return r.name.toLowerCase().includes(q) || r.comment.toLowerCase().includes(q)
+    })
+  }, [reviews, filter, query])
+
   if (reviews.length === 0) return <Empty label="No reviews yet." />
+
   return (
-    <div className="flex flex-col gap-3">
-      <AnimatePresence initial={false}>
-        {reviews.map((r) => (
-          <motion.article
-            key={r.id}
-            layout
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, x: -12 }}
-            className="rounded-2xl border border-line bg-surface p-5"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="mb-1 flex items-center gap-2">
-                  <span className="font-semibold text-ink">{r.name}</span>
-                  <span className="flex gap-0.5">
-                    {[1, 2, 3, 4, 5].map((n) => (
-                      <Star
-                        key={n}
-                        size={14}
-                        className={n <= r.rating ? 'fill-brand text-brand' : 'fill-transparent text-line'}
-                        strokeWidth={1.5}
-                      />
-                    ))}
-                  </span>
-                  {r.approved ? (
-                    <span className="rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent">
-                      Approved
-                    </span>
-                  ) : (
-                    <span className="rounded-full bg-brand/10 px-2 py-0.5 text-xs font-medium text-brand">
-                      Pending
-                    </span>
-                  )}
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-1.5">
+          {(['all', 'pending', 'approved'] as const).map((f) => (
+            <FilterPill key={f} active={filter === f} onClick={() => setFilter(f)}>
+              {f === 'all' ? 'All' : f === 'pending' ? 'Pending' : 'Approved'}
+            </FilterPill>
+          ))}
+        </div>
+        <SearchInput value={query} onChange={setQuery} placeholder="Search reviews…" />
+      </div>
+
+      {filtered.length === 0 ? (
+        <Empty label="No matching reviews." />
+      ) : (
+        <div className="flex flex-col gap-3">
+          <AnimatePresence initial={false}>
+            {filtered.map((r) => (
+              <motion.article
+                key={r.id}
+                layout
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, x: -12 }}
+                className="rounded-2xl border border-line bg-surface p-5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="mb-1 flex items-center gap-3">
+                      <span className="font-semibold text-ink">{r.name}</span>
+                      <span className="text-sm text-accent">
+                        {'★'.repeat(r.rating)}
+                        <span className="text-ink-dim/30">{'★'.repeat(5 - r.rating)}</span>
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                          r.approved
+                            ? 'bg-accent/15 text-accent'
+                            : 'bg-brand/10 text-brand'
+                        }`}
+                      >
+                        {r.approved ? 'Approved' : 'Pending'}
+                      </span>
+                    </div>
+                    <p className="text-sm text-ink-dim">{r.comment}</p>
+                    <p className="mt-1 text-xs text-ink-dim/70">{formatDate(r.created_at)}</p>
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                    {!r.approved ? (
+                      <IconAction title="Approve" accent onClick={() => onApprove(r.id)}>
+                        <Check size={16} />
+                      </IconAction>
+                    ) : (
+                      <IconAction title="Hide" onClick={() => onHide(r.id)}>
+                        <EyeOff size={16} />
+                      </IconAction>
+                    )}
+                    <IconAction title="Delete" danger onClick={() => onDelete(r.id)}>
+                      <Trash2 size={16} />
+                    </IconAction>
+                  </div>
                 </div>
-                <p className="text-sm text-ink-dim">{r.comment}</p>
-                <p className="mt-1 text-xs text-ink-dim/70">{formatDate(r.created_at)}</p>
-              </div>
-              <div className="flex shrink-0 gap-2">
-                {r.approved ? (
-                  <IconAction title="Hide" onClick={() => onHide(r.id)}>
-                    <EyeOff size={16} />
-                  </IconAction>
-                ) : (
-                  <IconAction title="Approve" accent onClick={() => onApprove(r.id)}>
-                    <Check size={16} />
-                  </IconAction>
-                )}
-                <IconAction title="Delete" danger onClick={() => onDelete(r.id)}>
-                  <Trash2 size={16} />
-                </IconAction>
-              </div>
-            </div>
-          </motion.article>
-        ))}
-      </AnimatePresence>
+              </motion.article>
+            ))}
+          </AnimatePresence>
+        </div>
+      )}
     </div>
   )
 }
@@ -237,69 +633,727 @@ function ReviewsPanel({
 function MessagesPanel({
   messages,
   onToggleRead,
+  onMarkAllRead,
   onDelete,
 }: {
   messages: MessageRow[]
   onToggleRead: (id: string, read: boolean) => void
+  onMarkAllRead: () => void
   onDelete: (id: string) => void
 }) {
+  const [filter, setFilter] = useState<MessageFilter>('all')
+  const [query, setQuery] = useState('')
+
+  const unreadCount = messages.filter((m) => !m.read).length
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return messages.filter((m) => {
+      if (filter === 'unread' && m.read) return false
+      if (filter === 'read' && !m.read) return false
+      if (!q) return true
+      return (
+        m.name.toLowerCase().includes(q) ||
+        m.email.toLowerCase().includes(q) ||
+        m.message.toLowerCase().includes(q)
+      )
+    })
+  }, [messages, filter, query])
+
   if (messages.length === 0) return <Empty label="No messages yet." />
+
   return (
-    <div className="flex flex-col gap-3">
-      <AnimatePresence initial={false}>
-        {messages.map((m) => (
-          <motion.article
-            key={m.id}
-            layout
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, x: -12 }}
-            className={`rounded-2xl border p-5 ${
-              m.read ? 'border-line bg-surface' : 'border-brand/30 bg-surface'
-            }`}
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="mb-1 flex items-center gap-2">
-                  <span className="font-semibold text-ink">{m.name}</span>
-                  {!m.read && (
-                    <span className="rounded-full bg-brand/10 px-2 py-0.5 text-xs font-medium text-brand">
-                      New
-                    </span>
-                  )}
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(['all', 'unread', 'read'] as const).map((f) => (
+            <FilterPill key={f} active={filter === f} onClick={() => setFilter(f)}>
+              {f === 'all' ? 'All' : f === 'unread' ? 'Unread' : 'Read'}
+            </FilterPill>
+          ))}
+          {unreadCount > 0 && (
+            <button
+              type="button"
+              onClick={onMarkAllRead}
+              className="ml-1 flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs font-semibold text-ink-dim transition-colors hover:border-brand hover:text-brand"
+            >
+              <CheckCheck size={14} /> Mark all read
+            </button>
+          )}
+        </div>
+        <SearchInput value={query} onChange={setQuery} placeholder="Search messages…" />
+      </div>
+
+      {filtered.length === 0 ? (
+        <Empty label="No matching messages." />
+      ) : (
+        <div className="flex flex-col gap-3">
+          <AnimatePresence initial={false}>
+            {filtered.map((m) => (
+              <motion.article
+                key={m.id}
+                layout
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, x: -12 }}
+                className={`rounded-2xl border p-5 ${
+                  m.read ? 'border-line bg-surface' : 'border-brand/30 bg-surface'
+                }`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="mb-1 flex items-center gap-2">
+                      <span className="font-semibold text-ink">{m.name}</span>
+                      {!m.read && (
+                        <span className="rounded-full bg-brand/10 px-2 py-0.5 text-xs font-medium text-brand">
+                          New
+                        </span>
+                      )}
+                    </div>
+                    <a
+                      href={`mailto:${m.email}?subject=${encodeURIComponent(
+                        `Re: your message to ${profile.name}`,
+                      )}`}
+                      className="text-sm text-brand transition-colors hover:underline"
+                    >
+                      {m.email}
+                    </a>
+                    <p className="mt-2 whitespace-pre-wrap text-sm text-ink-dim">{m.message}</p>
+                    <p className="mt-1 text-xs text-ink-dim/70">{formatDate(m.created_at)}</p>
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                    <a
+                      href={`mailto:${m.email}?subject=${encodeURIComponent(
+                        `Re: your message to ${profile.name}`,
+                      )}`}
+                      title="Reply via email"
+                      aria-label="Reply via email"
+                      className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-ink-dim transition-colors hover:border-brand hover:text-brand"
+                    >
+                      <Reply size={16} />
+                    </a>
+                    <IconAction
+                      title={m.read ? 'Mark unread' : 'Mark read'}
+                      onClick={() => onToggleRead(m.id, !m.read)}
+                    >
+                      {m.read ? <Mail size={16} /> : <MailOpen size={16} />}
+                    </IconAction>
+                    <IconAction title="Delete" danger onClick={() => onDelete(m.id)}>
+                      <Trash2 size={16} />
+                    </IconAction>
+                  </div>
                 </div>
-                <a
-                  href={`mailto:${m.email}?subject=${encodeURIComponent(
-                    `Re: your message to ${profile.name}`,
-                  )}`}
-                  className="text-sm text-brand transition-colors hover:underline"
-                >
-                  {m.email}
-                </a>
-                <p className="mt-2 whitespace-pre-wrap text-sm text-ink-dim">{m.message}</p>
-                <p className="mt-1 text-xs text-ink-dim/70">{formatDate(m.created_at)}</p>
-              </div>
-              <div className="flex shrink-0 gap-2">
-                <IconAction
-                  title={m.read ? 'Mark unread' : 'Mark read'}
-                  onClick={() => onToggleRead(m.id, !m.read)}
-                >
-                  {m.read ? <Mail size={16} /> : <MailOpen size={16} />}
-                </IconAction>
-                <IconAction title="Delete" danger onClick={() => onDelete(m.id)}>
-                  <Trash2 size={16} />
-                </IconAction>
-              </div>
-            </div>
-          </motion.article>
-        ))}
-      </AnimatePresence>
+              </motion.article>
+            ))}
+          </AnimatePresence>
+        </div>
+      )}
     </div>
   )
 }
 
+// ----- Site content panel -----
+function SiteContentPanel({
+  initial,
+  onSave,
+}: {
+  initial: EditableProfile
+  onSave: (next: EditableProfile) => Promise<boolean>
+}) {
+  const [form, setForm] = useState<EditableProfile>(initial)
+  const [saving, setSaving] = useState(false)
+  const [status, setStatus] = useState<'idle' | 'saved' | 'error'>('idle')
+
+  useEffect(() => {
+    setForm(initial)
+  }, [initial])
+
+  const update =
+    (key: keyof EditableProfile) =>
+    (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      setStatus('idle')
+      setForm((prev) => ({ ...prev, [key]: e.target.value }))
+    }
+
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    setSaving(true)
+    setStatus('idle')
+    const ok = await onSave(form)
+    setSaving(false)
+    setStatus(ok ? 'saved' : 'error')
+  }
+
+  const handleReset = () => {
+    setStatus('idle')
+    setForm(defaultEditableProfile)
+  }
+
+  const field =
+    'w-full rounded-xl border border-line bg-bg px-4 py-2.5 text-sm text-ink outline-none transition-all focus:border-brand focus:ring-2 focus:ring-brand/15'
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="rounded-2xl border border-line bg-surface p-6 sm:p-8"
+    >
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-xl text-ink">Profile &amp; Contact Details</h2>
+          <p className="text-sm text-ink-dim">
+            Updates are saved to Supabase and reflected across your live portfolio.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleReset}
+          className="flex items-center gap-1.5 rounded-full border border-line px-3.5 py-2 text-xs font-semibold text-ink-dim transition-colors hover:border-brand hover:text-ink"
+        >
+          <RotateCcw size={14} /> Reset to defaults
+        </button>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="sc-name" className="text-xs font-semibold uppercase tracking-wider text-ink-dim">
+            Full Name
+          </label>
+          <input id="sc-name" className={field} value={form.name} onChange={update('name')} required />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="sc-first" className="text-xs font-semibold uppercase tracking-wider text-ink-dim">
+            Hero Highlight Name
+          </label>
+          <input id="sc-first" className={field} value={form.firstName} onChange={update('firstName')} required />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="sc-role" className="text-xs font-semibold uppercase tracking-wider text-ink-dim">
+            Role / Title
+          </label>
+          <input id="sc-role" className={field} value={form.role} onChange={update('role')} required />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="sc-location" className="text-xs font-semibold uppercase tracking-wider text-ink-dim">
+            Location
+          </label>
+          <input id="sc-location" className={field} value={form.location} onChange={update('location')} required />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="sc-email" className="text-xs font-semibold uppercase tracking-wider text-ink-dim">
+            Email
+          </label>
+          <input id="sc-email" type="email" className={field} value={form.email} onChange={update('email')} required />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="sc-phone" className="text-xs font-semibold uppercase tracking-wider text-ink-dim">
+            Phone
+          </label>
+          <input id="sc-phone" className={field} value={form.phone} onChange={update('phone')} required />
+        </div>
+        <div className="flex flex-col gap-1.5 sm:col-span-2">
+          <label htmlFor="sc-summary" className="text-xs font-semibold uppercase tracking-wider text-ink-dim">
+            About Me Summary
+          </label>
+          <textarea
+            id="sc-summary"
+            rows={4}
+            className={field}
+            value={form.summary}
+            onChange={update('summary')}
+            required
+          />
+        </div>
+        <div className="flex flex-col gap-1.5 sm:col-span-2">
+          <label htmlFor="sc-welcome" className="text-xs font-semibold uppercase tracking-wider text-ink-dim">
+            Welcome Voice Greeting
+          </label>
+          <textarea
+            id="sc-welcome"
+            rows={2}
+            className={field}
+            value={form.welcomeMessage}
+            onChange={update('welcomeMessage')}
+            required
+          />
+        </div>
+      </div>
+
+      <div className="mt-6 flex flex-wrap items-center gap-4">
+        <button
+          type="submit"
+          disabled={saving}
+          className="flex items-center gap-2 rounded-full bg-brand px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-2 disabled:opacity-60"
+        >
+          <Save size={16} /> {saving ? 'Saving…' : 'Save Changes'}
+        </button>
+        {status === 'saved' && (
+          <span className="text-sm font-medium text-accent">Saved to Supabase.</span>
+        )}
+        {status === 'error' && (
+          <span className="text-sm text-red-500">
+            Could not save changes. Check your Supabase connection and permissions.
+          </span>
+        )}
+      </div>
+    </form>
+  )
+}
+
+// ----- n8n-inspired chat automation panel -----
+function AutomationPanel({
+  initial,
+  onSave,
+}: {
+  initial: EditableChatAutomation
+  onSave: (next: EditableChatAutomation) => Promise<boolean>
+}) {
+  const [form, setForm] = useState<EditableChatAutomation>(initial)
+  const [saving, setSaving] = useState(false)
+  const [status, setStatus] = useState<'idle' | 'saved' | 'error'>('idle')
+
+  useEffect(() => {
+    setForm(initial)
+  }, [initial])
+
+  const updateRule = (id: string, patch: Partial<ChatAutomationRule>) => {
+    setStatus('idle')
+    setForm((prev) => ({
+      ...prev,
+      rules: prev.rules.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+    }))
+  }
+
+  const addRule = () => {
+    setStatus('idle')
+    setForm((prev) => ({
+      ...prev,
+      rules: [
+        ...prev.rules,
+        {
+          id: `rule-${Date.now()}`,
+          label: 'New Topic',
+          keywords: 'keyword1, keyword2',
+          reply: 'Thanks for asking! Here is the automated reply for this topic.',
+          openForm: false,
+          enabled: true,
+        },
+      ],
+    }))
+  }
+
+  const removeRule = (id: string) => {
+    setStatus('idle')
+    setForm((prev) => ({
+      ...prev,
+      rules: prev.rules.filter((r) => r.id !== id),
+    }))
+  }
+
+  const updateText =
+    (key: 'greetingMessage' | 'fallbackReply' | 'confirmationReply') =>
+    (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+      setStatus('idle')
+      setForm((prev) => ({ ...prev, [key]: e.target.value }))
+    }
+
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    setSaving(true)
+    setStatus('idle')
+    const ok = await onSave(form)
+    setSaving(false)
+    setStatus(ok ? 'saved' : 'error')
+  }
+
+  const handleReset = () => {
+    setStatus('idle')
+    setForm(defaultChatAutomation)
+  }
+
+  const field =
+    'w-full rounded-xl border border-line bg-bg px-3.5 py-2 text-sm text-ink outline-none transition-all focus:border-brand focus:ring-2 focus:ring-brand/15'
+
+  const activeRules = form.rules.filter((r) => r.enabled).length
+
+  return (
+    <form onSubmit={handleSubmit} className="flex flex-col gap-6">
+      {/* n8n-inspired workflow pipeline header */}
+      <div className="rounded-2xl border border-line bg-surface p-6">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-xl text-ink">Client Chat Automation Workflow</h2>
+            <p className="text-sm text-ink-dim">
+              Client chat messages are routed through your Switch rules below—no external API needed.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={addRule}
+              className="flex items-center gap-1.5 rounded-full bg-brand/10 px-3.5 py-2 text-xs font-semibold text-brand transition-colors hover:bg-brand hover:text-white"
+            >
+              <Plus size={14} /> Add Switch Rule
+            </button>
+            <button
+              type="button"
+              onClick={handleReset}
+              className="flex items-center gap-1.5 rounded-full border border-line px-3.5 py-2 text-xs font-semibold text-ink-dim transition-colors hover:border-brand hover:text-ink"
+            >
+              <RotateCcw size={14} /> Reset
+            </button>
+          </div>
+        </div>
+
+        {/* Visual node chain */}
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-dashed border-line bg-bg/70 p-4">
+          <WorkflowNode
+            icon={<MessageSquare size={15} />}
+            title="On Client Chat"
+            subtitle="Landing page widget"
+            tone="brand"
+          />
+          <ArrowRight size={16} className="hidden text-ink-dim sm:block" />
+          <WorkflowNode
+            icon={<GitBranch size={15} />}
+            title="Switch: Match Keywords"
+            subtitle={`${activeRules} active branch${activeRules === 1 ? '' : 'es'}`}
+          />
+          <ArrowRight size={16} className="hidden text-ink-dim sm:block" />
+          <WorkflowNode
+            icon={<Bot size={15} />}
+            title="Auto-Reply"
+            subtitle="Matched branch or fallback"
+          />
+          <ArrowRight size={16} className="hidden text-ink-dim sm:block" />
+          <WorkflowNode
+            icon={<Inbox size={15} />}
+            title="Save Lead to Inbox"
+            subtitle="When form is triggered"
+          />
+        </div>
+      </div>
+
+      {/* Switch branch rules */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        {form.rules.map((rule, index) => (
+          <div
+            key={rule.id}
+            className={`rounded-2xl border bg-surface p-5 transition-opacity ${
+              rule.enabled ? 'border-line' : 'border-line/60 opacity-65'
+            }`}
+          >
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="grid h-6 w-6 place-items-center rounded-md bg-brand/10 text-xs font-bold text-brand">
+                  {index + 1}
+                </span>
+                <span className="text-xs font-semibold uppercase tracking-wider text-ink-dim">
+                  Switch Branch
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-ink-dim">
+                  <input
+                    type="checkbox"
+                    checked={rule.enabled}
+                    onChange={(e) => updateRule(rule.id, { enabled: e.target.checked })}
+                    className="accent-brand"
+                  />
+                  Active
+                </label>
+                {form.rules.length > 1 && (
+                  <IconAction
+                    title="Delete rule"
+                    danger
+                    onClick={() => removeRule(rule.id)}
+                  >
+                    <Trash2 size={14} />
+                  </IconAction>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-ink-dim">
+                  Branch Label (also shown as quick chat chip)
+                </label>
+                <input
+                  type="text"
+                  className={field}
+                  value={rule.label}
+                  onChange={(e) => updateRule(rule.id, { label: e.target.value })}
+                  placeholder="e.g. Pricing & Rates"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-ink-dim">
+                  When client chat contains any keyword (comma-separated)
+                </label>
+                <input
+                  type="text"
+                  className={field}
+                  value={rule.keywords}
+                  onChange={(e) => updateRule(rule.id, { keywords: e.target.value })}
+                  placeholder="e.g. price, rate, cost, hire"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-ink-dim">
+                  Automated Reply
+                </label>
+                <textarea
+                  rows={3}
+                  className={field}
+                  value={rule.reply}
+                  onChange={(e) => updateRule(rule.id, { reply: e.target.value })}
+                  required
+                />
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2 pt-1 text-xs font-medium text-ink-dim">
+                <input
+                  type="checkbox"
+                  checked={rule.openForm}
+                  onChange={(e) => updateRule(rule.id, { openForm: e.target.checked })}
+                  className="accent-brand"
+                />
+                Automatically open &ldquo;Send to Inbox&rdquo; form after this reply
+              </label>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Default nodes: Greeting, Fallback, Confirmation */}
+      <div className="rounded-2xl border border-line bg-surface p-6">
+        <h3 className="mb-4 font-display text-lg text-ink">Default Flow Nodes</h3>
+        <div className="grid gap-4 lg:grid-cols-3">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="auto-greeting" className="text-xs font-semibold uppercase tracking-wider text-ink-dim">
+              Initial Greeting
+            </label>
+            <textarea
+              id="auto-greeting"
+              rows={3}
+              className={field}
+              value={form.greetingMessage}
+              onChange={updateText('greetingMessage')}
+              required
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="auto-fallback" className="text-xs font-semibold uppercase tracking-wider text-ink-dim">
+              Fallback (No Match)
+            </label>
+            <textarea
+              id="auto-fallback"
+              rows={3}
+              className={field}
+              value={form.fallbackReply}
+              onChange={updateText('fallbackReply')}
+              required
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="auto-confirm" className="text-xs font-semibold uppercase tracking-wider text-ink-dim">
+              Inbox Confirmation
+            </label>
+            <textarea
+              id="auto-confirm"
+              rows={3}
+              className={field}
+              value={form.confirmationReply}
+              onChange={updateText('confirmationReply')}
+              required
+            />
+          </div>
+        </div>
+
+        <div className="mt-6 flex flex-wrap items-center gap-4">
+          <button
+            type="submit"
+            disabled={saving}
+            className="flex items-center gap-2 rounded-full bg-brand px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-2 disabled:opacity-60"
+          >
+            <Save size={16} /> {saving ? 'Saving…' : 'Save Workflow'}
+          </button>
+          {status === 'saved' && (
+            <span className="text-sm font-medium text-accent">Workflow saved to Supabase.</span>
+          )}
+          {status === 'error' && (
+            <span className="text-sm text-red-500">
+              Could not save workflow. Check your Supabase connection and permissions.
+            </span>
+          )}
+        </div>
+      </div>
+    </form>
+  )
+}
+
+function WorkflowNode({
+  icon,
+  title,
+  subtitle,
+  tone,
+}: {
+  icon: React.ReactNode
+  title: string
+  subtitle: string
+  tone?: 'brand'
+}) {
+  return (
+    <div className="flex items-center gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-2.5 shadow-2xs">
+      <span
+        className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${
+          tone === 'brand' ? 'bg-brand text-white' : 'bg-bg text-brand'
+        }`}
+      >
+        {icon}
+      </span>
+      <div>
+        <p className="text-xs font-semibold text-ink">{title}</p>
+        <p className="text-[11px] text-ink-dim">{subtitle}</p>
+      </div>
+    </div>
+  )
+}
+
+// ----- Account & password panel -----
+function AccountPanel({ email }: { email: string }) {
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    setError('')
+    setSaved(false)
+
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters long.')
+      return
+    }
+    if (password !== confirm) {
+      setError('Passwords do not match.')
+      return
+    }
+    if (!supabase) return
+
+    setSaving(true)
+    const { error: updateError } = await supabase.auth.updateUser({ password })
+    setSaving(false)
+
+    if (updateError) {
+      setError(updateError.message || 'Could not update password. Please try again.')
+      return
+    }
+
+    setPassword('')
+    setConfirm('')
+    setSaved(true)
+  }
+
+  const field =
+    'w-full rounded-xl border border-line bg-bg px-4 py-2.5 text-sm text-ink outline-none transition-all focus:border-brand focus:ring-2 focus:ring-brand/15'
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="max-w-xl rounded-2xl border border-line bg-surface p-6 sm:p-8"
+    >
+      <div className="mb-6">
+        <h3 className="font-display text-xl text-ink">Change Password</h3>
+        <p className="mt-1 text-sm text-ink-dim">
+          Signed in as <span className="font-medium text-ink">{email}</span>
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="new-password"
+            className="text-xs font-semibold uppercase tracking-wider text-ink-dim"
+          >
+            New Password
+          </label>
+          <input
+            id="new-password"
+            type="password"
+            autoComplete="new-password"
+            minLength={8}
+            className={field}
+            value={password}
+            onChange={(e) => {
+              setSaved(false)
+              setError('')
+              setPassword(e.target.value)
+            }}
+            placeholder="At least 8 characters"
+            required
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="confirm-password"
+            className="text-xs font-semibold uppercase tracking-wider text-ink-dim"
+          >
+            Confirm New Password
+          </label>
+          <input
+            id="confirm-password"
+            type="password"
+            autoComplete="new-password"
+            minLength={8}
+            className={field}
+            value={confirm}
+            onChange={(e) => {
+              setSaved(false)
+              setError('')
+              setConfirm(e.target.value)
+            }}
+            placeholder="Re-enter new password"
+            required
+          />
+        </div>
+      </div>
+
+      {error && <p className="mt-4 text-sm text-red-500">{error}</p>}
+      {saved && (
+        <p className="mt-4 text-sm font-medium text-accent">
+          Password updated successfully.
+        </p>
+      )}
+
+      <div className="mt-6">
+        <button
+          type="submit"
+          disabled={saving}
+          className="flex items-center gap-2 rounded-full bg-brand px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-2 disabled:opacity-60"
+        >
+          <KeyRound size={16} /> {saving ? 'Updating…' : 'Update Password'}
+        </button>
+      </div>
+    </form>
+  )
+}
+
 // ----- Small UI primitives -----
-function StatCard({ label, value, accent }: { label: string; value: number; accent?: boolean }) {
+function StatCard({
+  label,
+  value,
+  accent,
+}: {
+  label: string
+  value: number | string
+  accent?: boolean
+}) {
   return (
     <div className="rounded-2xl border border-line bg-surface p-5">
       <p className={`font-display text-3xl font-bold ${accent ? 'text-brand' : 'text-ink'}`}>{value}</p>
@@ -308,7 +1362,7 @@ function StatCard({ label, value, accent }: { label: string; value: number; acce
   )
 }
 
-function TabButton({
+function SidebarLink({
   active,
   onClick,
   children,
@@ -319,15 +1373,66 @@ function TabButton({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
-      className={`flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold transition-colors ${
+      className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
         active
-          ? 'bg-brand text-white'
-          : 'border border-line text-ink-dim hover:border-brand hover:text-ink'
+          ? 'bg-brand text-white shadow-xs'
+          : 'text-ink-dim hover:bg-bg hover:text-ink'
       }`}
     >
       {children}
     </button>
+  )
+}
+
+function FilterPill({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+        active
+          ? 'bg-ink text-surface'
+          : 'border border-line bg-surface text-ink-dim hover:border-brand hover:text-ink'
+      }`}
+    >
+      {children}
+    </button>
+  )
+}
+
+function SearchInput({
+  value,
+  onChange,
+  placeholder,
+}: {
+  value: string
+  onChange: (next: string) => void
+  placeholder: string
+}) {
+  return (
+    <div className="relative w-full sm:w-64">
+      <Search
+        size={15}
+        className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-dim"
+      />
+      <input
+        type="search"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="w-full rounded-full border border-line bg-surface py-1.5 pl-9 pr-4 text-sm text-ink outline-none transition-colors focus:border-brand"
+      />
+    </div>
   )
 }
 

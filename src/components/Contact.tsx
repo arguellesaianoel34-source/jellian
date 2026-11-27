@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Mail, MapPin, Phone } from 'lucide-react'
-import { profile } from '../data/content'
 import { Reveal } from './Reveal'
 import { SectionBg } from './SectionBg'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
+import { useSiteProfile } from '../lib/useSiteContent'
 
 interface FormState {
   name: string
@@ -15,6 +15,7 @@ interface FormState {
 const empty: FormState = { name: '', email: '', message: '' }
 
 export function Contact() {
+  const liveProfile = useSiteProfile()
   const [form, setForm] = useState<FormState>(empty)
   const [sent, setSent] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -49,7 +50,7 @@ export function Contact() {
     // No backend configured — fall back to opening the visitor's email client.
     const subject = `Portfolio inquiry from ${form.name}`
     const body = `Name: ${form.name}\nEmail: ${form.email}\n\n${form.message}`
-    window.location.href = `mailto:${profile.email}?subject=${encodeURIComponent(
+    window.location.href = `mailto:${liveProfile.email}?subject=${encodeURIComponent(
       subject,
     )}&body=${encodeURIComponent(body)}`
     setSent(true)
@@ -80,19 +81,19 @@ export function Contact() {
               <ul className="space-y-4">
                 <li className="flex items-center gap-3 text-ink-dim">
                   <Mail size={20} className="text-brand" />
-                  <a href={`mailto:${profile.email}`} className="transition-colors hover:text-brand">
-                    {profile.email}
+                  <a href={`mailto:${liveProfile.email}`} className="transition-colors hover:text-brand">
+                    {liveProfile.email}
                   </a>
                 </li>
                 <li className="flex items-center gap-3 text-ink-dim">
                   <Phone size={20} className="text-brand" />
-                  <a href={`tel:${profile.phoneHref}`} className="transition-colors hover:text-brand">
-                    {profile.phone}
+                  <a href={`tel:${liveProfile.phoneHref}`} className="transition-colors hover:text-brand">
+                    {liveProfile.phone}
                   </a>
                 </li>
                 <li className="flex items-center gap-3 text-ink-dim">
                   <MapPin size={20} className="text-brand" />
-                  {profile.location}
+                  {liveProfile.location}
                 </li>
               </ul>
             </div>
@@ -103,19 +104,19 @@ export function Contact() {
                 <label htmlFor="name" className="text-sm font-semibold text-ink-dim">
                   Name
                 </label>
-                <input id="name" className={field} value={form.name} onChange={update('name')} placeholder="Your name" required />
+                <input id="name" maxLength={120} className={field} value={form.name} onChange={update('name')} placeholder="Your name" required />
               </div>
               <div className="flex flex-col gap-2">
                 <label htmlFor="email" className="text-sm font-semibold text-ink-dim">
                   Email
                 </label>
-                <input id="email" type="email" className={field} value={form.email} onChange={update('email')} placeholder="you@example.com" required />
+                <input id="email" type="email" maxLength={254} className={field} value={form.email} onChange={update('email')} placeholder="you@example.com" required />
               </div>
               <div className="flex flex-col gap-2">
                 <label htmlFor="message" className="text-sm font-semibold text-ink-dim">
                   Message
                 </label>
-                <textarea id="message" rows={4} className={`${field} resize-y`} value={form.message} onChange={update('message')} placeholder="How can I help you?" required />
+                <textarea id="message" rows={4} maxLength={2000} className={`${field} resize-y`} value={form.message} onChange={update('message')} placeholder="How can I help you?" required />
               </div>
               <button
                 type="submit"

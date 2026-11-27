@@ -1,4 +1,5 @@
 import { About } from './components/About'
+import { ChatSupport } from './components/ChatSupport'
 import { Contact } from './components/Contact'
 import { Experience } from './components/Experience'
 import { Footer } from './components/Footer'
@@ -25,6 +26,7 @@ export default function App() {
         <Contact />
       </main>
       <Footer />
+      <ChatSupport />
       <WelcomeVoice />
     </>
   )
