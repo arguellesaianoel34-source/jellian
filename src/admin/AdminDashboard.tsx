@@ -5,6 +5,8 @@ import {
   Activity,
   ArrowRight,
   Bot,
+  Briefcase,
+  Calendar,
   Check,
   CheckCheck,
   Copy,
@@ -17,6 +19,7 @@ import {
   HardDrive,
   Inbox,
   KeyRound,
+  Layers,
   LayoutDashboard,
   LogOut,
   Mail,
@@ -39,20 +42,45 @@ import {
   X,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { supabase, type ChatLogRow, type MessageRow, type ReviewRow } from '../lib/supabase'
+import {
+  supabase,
+  type AppointmentRow,
+  type ChatLogRow,
+  type ClientRow,
+  type InvoiceRow,
+  type MessageRow,
+  type ReviewRow,
+  type VaTaskRow,
+} from '../lib/supabase'
 import {
   defaultChatAutomation,
   defaultEditableProfile,
+  defaultPortfolioCMS,
   setCachedChatAutomation,
+  setCachedPortfolioCMS,
   setCachedProfile,
+  type AvailabilitySettings,
   type ChatAutomationRule,
   type EditableChatAutomation,
+  type EditablePortfolioCMS,
   type EditableProfile,
 } from '../lib/useSiteContent'
 import { profile } from '../data/content'
 import { LiveClock } from '../components/LiveClock'
+import { AppointmentsPanel, BusinessOpsPanel } from './BusinessPanels'
+import { PortfolioCmsPanel } from './CmsPanels'
 
-type Tab = 'dashboard' | 'reviews' | 'messages' | 'content' | 'automation' | 'chatlogs' | 'account'
+type Tab =
+  | 'dashboard'
+  | 'reviews'
+  | 'messages'
+  | 'appointments'
+  | 'content'
+  | 'cms'
+  | 'business'
+  | 'automation'
+  | 'chatlogs'
+  | 'account'
 type ReviewFilter = 'all' | 'pending' | 'approved'
 type MessageFilter = 'all' | 'unread' | 'read'
 
@@ -74,6 +102,11 @@ export function AdminDashboard({ session }: { session: Session }) {
   const [siteProfile, setSiteProfile] = useState<EditableProfile>(defaultEditableProfile)
   const [chatAutomation, setChatAutomation] =
     useState<EditableChatAutomation>(defaultChatAutomation)
+  const [portfolioCMS, setPortfolioCMS] = useState<EditablePortfolioCMS>(defaultPortfolioCMS)
+  const [appointments, setAppointments] = useState<AppointmentRow[]>([])
+  const [clients, setClients] = useState<ClientRow[]>([])
+  const [vaTasks, setVaTasks] = useState<VaTaskRow[]>([])
+  const [invoices, setInvoices] = useState<InvoiceRow[]>([])
   const [chatLogs, setChatLogs] = useState<ChatLogRow[]>([])
   const [chatLogsSupabaseError, setChatLogsSupabaseError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -81,16 +114,21 @@ export function AdminDashboard({ session }: { session: Session }) {
   const load = useCallback(async (silent = false) => {
     if (!supabase) return
     if (!silent) setLoading(true)
-    const [rv, ms, sc, ca, cl] = await Promise.all([
+    const [rv, ms, sc, ca, pcms, cl, appts, clts, tsks, invs] = await Promise.all([
       supabase.from('reviews').select('*').order('created_at', { ascending: false }),
       supabase.from('messages').select('*').order('created_at', { ascending: false }),
       supabase.from('site_content').select('value').eq('key', 'profile').maybeSingle(),
       supabase.from('site_content').select('value').eq('key', 'chat_automation').maybeSingle(),
+      supabase.from('site_content').select('value').eq('key', 'portfolio_cms').maybeSingle(),
       supabase
         .from('chat_logs')
         .select('*')
         .order('created_at', { ascending: false })
         .limit(100),
+      supabase.from('appointments').select('*').order('created_at', { ascending: false }),
+      supabase.from('clients').select('*').order('created_at', { ascending: false }),
+      supabase.from('va_tasks').select('*').order('created_at', { ascending: false }),
+      supabase.from('invoices').select('*').order('created_at', { ascending: false }),
     ])
     if (rv.data) setReviews(rv.data)
     if (ms.data) setMessages(ms.data)
@@ -136,6 +174,46 @@ export function AdminDashboard({ session }: { session: Session }) {
       }
       setChatAutomation(mergedAuto)
       setCachedChatAutomation(mergedAuto)
+    }
+    if (pcms.data?.value && typeof pcms.data.value === 'object') {
+      const mergedCms = {
+        ...defaultPortfolioCMS,
+        ...(pcms.data.value as Partial<EditablePortfolioCMS>),
+      }
+      setPortfolioCMS(mergedCms)
+      setCachedPortfolioCMS(mergedCms)
+    }
+    if (appts.data) {
+      setAppointments(appts.data as AppointmentRow[])
+    } else {
+      try {
+        const raw = window.localStorage.getItem('portfolio_appointments_v1')
+        if (raw) setAppointments(JSON.parse(raw))
+      } catch {}
+    }
+    if (clts.data) {
+      setClients(clts.data as ClientRow[])
+    } else {
+      try {
+        const raw = window.localStorage.getItem('portfolio_clients_v1')
+        if (raw) setClients(JSON.parse(raw))
+      } catch {}
+    }
+    if (tsks.data) {
+      setVaTasks(tsks.data as VaTaskRow[])
+    } else {
+      try {
+        const raw = window.localStorage.getItem('portfolio_tasks_v1')
+        if (raw) setVaTasks(JSON.parse(raw))
+      } catch {}
+    }
+    if (invs.data) {
+      setInvoices(invs.data as InvoiceRow[])
+    } else {
+      try {
+        const raw = window.localStorage.getItem('portfolio_invoices_v1')
+        if (raw) setInvoices(JSON.parse(raw))
+      } catch {}
     }
     if (!silent) setLoading(false)
   }, [])
@@ -253,6 +331,20 @@ export function AdminDashboard({ session }: { session: Session }) {
     return true
   }
 
+  const savePortfolioCMS = async (next: EditablePortfolioCMS): Promise<void> => {
+    setPortfolioCMS(next)
+    setCachedPortfolioCMS(next)
+    if (!supabase) return
+    await supabase.from('site_content').upsert(
+      {
+        key: 'portfolio_cms',
+        value: next,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'key' },
+    )
+  }
+
   const signOut = async () => {
     await supabase?.auth.signOut()
   }
@@ -271,6 +363,8 @@ export function AdminDashboard({ session }: { session: Session }) {
     setSidebarOpen(false)
   }
 
+  const pendingAppointments = appointments.filter((a) => a.status === 'pending').length
+
   const sectionTitle =
     tab === 'dashboard'
       ? 'Dashboard'
@@ -278,13 +372,19 @@ export function AdminDashboard({ session }: { session: Session }) {
         ? 'Reviews'
         : tab === 'messages'
           ? 'Messages'
-          : tab === 'content'
-            ? 'Site Content'
-            : tab === 'automation'
-              ? 'Chat Automation'
-              : tab === 'chatlogs'
-                ? 'Chat Logs'
-                : 'Account & Security'
+          : tab === 'appointments'
+            ? 'Appointments & Availability'
+            : tab === 'content'
+              ? 'Site Content'
+              : tab === 'cms'
+                ? 'Portfolio CMS'
+                : tab === 'business'
+                  ? 'Business Operations'
+                  : tab === 'automation'
+                    ? 'Chat Automation'
+                    : tab === 'chatlogs'
+                      ? 'Chat Logs'
+                      : 'Account & Security'
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between p-5">
@@ -324,9 +424,22 @@ export function AdminDashboard({ session }: { session: Session }) {
             <span className="flex-1 text-left">Messages</span>
             {unreadMessages > 0 && <Badge>{unreadMessages}</Badge>}
           </SidebarLink>
+          <SidebarLink active={tab === 'appointments'} onClick={() => selectTab('appointments')}>
+            <Calendar size={17} />
+            <span className="flex-1 text-left">Appointments</span>
+            {pendingAppointments > 0 && <Badge>{pendingAppointments}</Badge>}
+          </SidebarLink>
           <SidebarLink active={tab === 'content'} onClick={() => selectTab('content')}>
             <FileEdit size={17} />
             <span className="flex-1 text-left">Site Content</span>
+          </SidebarLink>
+          <SidebarLink active={tab === 'cms'} onClick={() => selectTab('cms')}>
+            <Layers size={17} />
+            <span className="flex-1 text-left">Portfolio CMS</span>
+          </SidebarLink>
+          <SidebarLink active={tab === 'business'} onClick={() => selectTab('business')}>
+            <Briefcase size={17} />
+            <span className="flex-1 text-left">Business Ops</span>
           </SidebarLink>
           <SidebarLink active={tab === 'automation'} onClick={() => selectTab('automation')}>
             <Bot size={17} />
@@ -462,6 +575,140 @@ export function AdminDashboard({ session }: { session: Session }) {
               onToggleRead={(id, read) => setRead(id, read)}
               onMarkAllRead={markAllRead}
               onDelete={deleteMessage}
+            />
+          ) : tab === 'appointments' ? (
+            <AppointmentsPanel
+              appointments={appointments}
+              availability={portfolioCMS.availability}
+              onUpdateStatus={async (id, status) => {
+                const next = appointments.map((a) => (a.id === id ? { ...a, status } : a))
+                setAppointments(next)
+                try {
+                  window.localStorage.setItem('portfolio_appointments_v1', JSON.stringify(next))
+                } catch {}
+                if (supabase && !id.startsWith('local-')) {
+                  await supabase.from('appointments').update({ status }).eq('id', id)
+                }
+              }}
+              onDelete={async (id) => {
+                const next = appointments.filter((a) => a.id !== id)
+                setAppointments(next)
+                try {
+                  window.localStorage.setItem('portfolio_appointments_v1', JSON.stringify(next))
+                } catch {}
+                if (supabase && !id.startsWith('local-')) {
+                  await supabase.from('appointments').delete().eq('id', id)
+                }
+              }}
+              onSaveAvailability={async (avail: AvailabilitySettings) => {
+                await savePortfolioCMS({ ...portfolioCMS, availability: avail })
+              }}
+            />
+          ) : tab === 'cms' ? (
+            <PortfolioCmsPanel initial={portfolioCMS} onSave={savePortfolioCMS} />
+          ) : tab === 'business' ? (
+            <BusinessOpsPanel
+              clients={clients}
+              tasks={vaTasks}
+              invoices={invoices}
+              onAddClient={async (c) => {
+                let row: ClientRow = {
+                  ...c,
+                  id: `local-${Date.now()}`,
+                  created_at: new Date().toISOString(),
+                }
+                if (supabase) {
+                  const { data, error } = await supabase.from('clients').insert(c).select().single()
+                  if (!error && data) row = data as ClientRow
+                }
+                const next = [row, ...clients]
+                setClients(next)
+                try {
+                  window.localStorage.setItem('portfolio_clients_v1', JSON.stringify(next))
+                } catch {}
+              }}
+              onDeleteClient={async (id) => {
+                const next = clients.filter((c) => c.id !== id)
+                setClients(next)
+                try {
+                  window.localStorage.setItem('portfolio_clients_v1', JSON.stringify(next))
+                } catch {}
+                if (supabase && !id.startsWith('local-')) {
+                  await supabase.from('clients').delete().eq('id', id)
+                }
+              }}
+              onAddTask={async (t) => {
+                let row: VaTaskRow = {
+                  ...t,
+                  id: `local-${Date.now()}`,
+                  created_at: new Date().toISOString(),
+                }
+                if (supabase) {
+                  const { data, error } = await supabase.from('va_tasks').insert(t).select().single()
+                  if (!error && data) row = data as VaTaskRow
+                }
+                const next = [row, ...vaTasks]
+                setVaTasks(next)
+                try {
+                  window.localStorage.setItem('portfolio_tasks_v1', JSON.stringify(next))
+                } catch {}
+              }}
+              onToggleTask={async (id, completed) => {
+                const next = vaTasks.map((t) => (t.id === id ? { ...t, completed } : t))
+                setVaTasks(next)
+                try {
+                  window.localStorage.setItem('portfolio_tasks_v1', JSON.stringify(next))
+                } catch {}
+                if (supabase && !id.startsWith('local-')) {
+                  await supabase.from('va_tasks').update({ completed }).eq('id', id)
+                }
+              }}
+              onDeleteTask={async (id) => {
+                const next = vaTasks.filter((t) => t.id !== id)
+                setVaTasks(next)
+                try {
+                  window.localStorage.setItem('portfolio_tasks_v1', JSON.stringify(next))
+                } catch {}
+                if (supabase && !id.startsWith('local-')) {
+                  await supabase.from('va_tasks').delete().eq('id', id)
+                }
+              }}
+              onAddInvoice={async (inv) => {
+                let row: InvoiceRow = {
+                  ...inv,
+                  id: `local-${Date.now()}`,
+                  created_at: new Date().toISOString(),
+                }
+                if (supabase) {
+                  const { data, error } = await supabase.from('invoices').insert(inv).select().single()
+                  if (!error && data) row = data as InvoiceRow
+                }
+                const next = [row, ...invoices]
+                setInvoices(next)
+                try {
+                  window.localStorage.setItem('portfolio_invoices_v1', JSON.stringify(next))
+                } catch {}
+              }}
+              onUpdateInvoiceStatus={async (id, status) => {
+                const next = invoices.map((i) => (i.id === id ? { ...i, status } : i))
+                setInvoices(next)
+                try {
+                  window.localStorage.setItem('portfolio_invoices_v1', JSON.stringify(next))
+                } catch {}
+                if (supabase && !id.startsWith('local-')) {
+                  await supabase.from('invoices').update({ status }).eq('id', id)
+                }
+              }}
+              onDeleteInvoice={async (id) => {
+                const next = invoices.filter((i) => i.id !== id)
+                setInvoices(next)
+                try {
+                  window.localStorage.setItem('portfolio_invoices_v1', JSON.stringify(next))
+                } catch {}
+                if (supabase && !id.startsWith('local-')) {
+                  await supabase.from('invoices').delete().eq('id', id)
+                }
+              }}
             />
           ) : tab === 'content' ? (
             <SiteContentPanel initial={siteProfile} onSave={saveProfile} />

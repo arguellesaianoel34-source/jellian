@@ -61,3 +61,50 @@ export interface ChatLogRow {
   os?: string | null
   screen_size?: string | null
 }
+
+export interface AppointmentRow {
+  id: string
+  client_name: string
+  client_email: string
+  service_interest: string
+  preferred_date: string
+  preferred_time: string
+  timezone: string
+  notes: string
+  status: 'pending' | 'confirmed' | 'completed' | 'cancelled'
+  created_at: string
+}
+
+export interface ClientRow {
+  id: string
+  name: string
+  company: string
+  email: string
+  rate: string
+  status: 'active' | 'paused' | 'completed'
+  notes: string
+  created_at: string
+}
+
+export interface VaTaskRow {
+  id: string
+  title: string
+  client_name: string
+  priority: 'low' | 'medium' | 'high'
+  due_date: string
+  completed: boolean
+  created_at: string
+}
+
+export interface InvoiceRow {
+  id: string
+  invoice_number: string
+  client_name: string
+  client_email: string
+  description: string
+  amount: number
+  currency: string
+  due_date: string
+  status: 'draft' | 'sent' | 'paid'
+  created_at: string
+}

@@ -192,6 +192,89 @@ begin
 exception when duplicate_object then null;
 end $$;
 
+-- ---------- Consultation Appointments ----------
+create table if not exists public.appointments (
+  id               uuid primary key default gen_random_uuid(),
+  client_name      text not null check (char_length(client_name) <= 120),
+  client_email     text not null check (char_length(client_email) <= 254),
+  service_interest text not null default 'General VA Support',
+  preferred_date   text not null,
+  preferred_time   text not null,
+  timezone         text not null default 'UTC+8',
+  notes            text not null default '' check (char_length(notes) <= 1000),
+  status           text not null default 'pending' check (status in ('pending', 'confirmed', 'completed', 'cancelled')),
+  created_at       timestamptz not null default now()
+);
+
+alter table public.appointments enable row level security;
+
+drop policy if exists "appointments public insert" on public.appointments;
+create policy "appointments public insert"
+  on public.appointments for insert
+  with check (status = 'pending');
+
+drop policy if exists "appointments admin all" on public.appointments;
+create policy "appointments admin all"
+  on public.appointments for all
+  to authenticated
+  using (true) with check (true);
+
+-- ---------- VA Business Operations: Clients, Tasks, Invoices ----------
+create table if not exists public.clients (
+  id         uuid primary key default gen_random_uuid(),
+  name       text not null,
+  company    text not null default '',
+  email      text not null default '',
+  rate       text not null default '',
+  status     text not null default 'active' check (status in ('active', 'paused', 'completed')),
+  notes      text not null default '',
+  created_at timestamptz not null default now()
+);
+
+alter table public.clients enable row level security;
+drop policy if exists "clients admin all" on public.clients;
+create policy "clients admin all"
+  on public.clients for all
+  to authenticated
+  using (true) with check (true);
+
+create table if not exists public.va_tasks (
+  id          uuid primary key default gen_random_uuid(),
+  title       text not null,
+  client_name text not null default '',
+  priority    text not null default 'medium' check (priority in ('low', 'medium', 'high')),
+  due_date    text not null default '',
+  completed   boolean not null default false,
+  created_at  timestamptz not null default now()
+);
+
+alter table public.va_tasks enable row level security;
+drop policy if exists "va_tasks admin all" on public.va_tasks;
+create policy "va_tasks admin all"
+  on public.va_tasks for all
+  to authenticated
+  using (true) with check (true);
+
+create table if not exists public.invoices (
+  id             uuid primary key default gen_random_uuid(),
+  invoice_number text not null,
+  client_name    text not null,
+  client_email   text not null default '',
+  description    text not null default '',
+  amount         numeric not null default 0,
+  currency       text not null default 'USD',
+  due_date       text not null default '',
+  status         text not null default 'draft' check (status in ('draft', 'sent', 'paid')),
+  created_at     timestamptz not null default now()
+);
+
+alter table public.invoices enable row level security;
+drop policy if exists "invoices admin all" on public.invoices;
+create policy "invoices admin all"
+  on public.invoices for all
+  to authenticated
+  using (true) with check (true);
+
 -- ============================================================================
 --  Optional: seed a few approved reviews so the section isn't empty
 -- ============================================================================

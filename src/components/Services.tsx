@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, CheckCircle2 } from 'lucide-react'
-import { services, type Service } from '../data/content'
+import type { Service } from '../data/content'
+import { usePortfolioCMS } from '../lib/useSiteContent'
 import { Icon } from './Icon'
 import { SectionBg } from './SectionBg'
 import { SectionHeading } from './SectionHeading'
@@ -23,12 +24,14 @@ function inquireAboutService(serviceTitle: string) {
 }
 
 export function Services() {
+  const { services: cmsServices } = usePortfolioCMS()
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>('All')
 
+  const enabledServices = cmsServices.filter((s) => s.enabled !== false)
   const visibleServices =
     activeCategory === 'All'
-      ? services
-      : services.filter((s) => s.category === activeCategory)
+      ? enabledServices
+      : enabledServices.filter((s) => s.category === activeCategory)
 
   return (
     <section id="services" className="relative overflow-hidden py-24 lg:py-32">
@@ -70,10 +73,10 @@ export function Services() {
         <motion.div layout className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           <AnimatePresence mode="popLayout">
             {visibleServices.map((s) => {
-              const index = services.findIndex((item) => item.title === s.title) + 1
+              const index = enabledServices.findIndex((item) => item.id === s.id) + 1
               return (
                 <motion.button
-                  key={s.title}
+                  key={s.id}
                   layout
                   type="button"
                   initial={{ opacity: 0, y: 14, scale: 0.98 }}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { profile, services } from '../data/content'
+import { profile, services, type Service } from '../data/content'
 import { isSupabaseConfigured, supabase } from './supabase'
 
 export interface EditableProfile {
@@ -402,6 +402,205 @@ export function useChatAutomationConfig(): EditableChatAutomation {
     loadAutomationOnce().then((loaded) => setData(loaded))
     return () => {
       automationListeners.delete(setData)
+    }
+  }, [])
+
+  return data
+}
+
+// ----- Portfolio CMS (Services, Samples/Case Studies, Certifications, Availability) -----
+
+export interface EditableService extends Service {
+  id: string
+  packageTag?: string
+  enabled: boolean
+}
+
+export interface PortfolioSample {
+  id: string
+  title: string
+  category: string
+  client: string
+  outcome: string
+  summary: string
+  tools: string[]
+}
+
+export interface CertificationItem {
+  id: string
+  title: string
+  issuer: string
+  year: string
+}
+
+export interface AvailabilitySettings {
+  acceptingClients: boolean
+  statusLabel: string
+  workingHours: string
+  timezone: string
+  weeklyDays: string
+  bookingNote: string
+}
+
+export interface EditablePortfolioCMS {
+  services: EditableService[]
+  samples: PortfolioSample[]
+  certifications: CertificationItem[]
+  availability: AvailabilitySettings
+}
+
+export const defaultPortfolioCMS: EditablePortfolioCMS = {
+  services: services.map((s, i) => ({
+    ...s,
+    id: `svc-${i + 1}`,
+    packageTag: i === 0 ? 'Most Requested' : undefined,
+    enabled: true,
+  })),
+  samples: [
+    {
+      id: 'sample-1',
+      title: 'B2B Lead Pipeline & CRM Automation',
+      category: 'CRM & Lead Gen',
+      client: 'Elev8 Matrix – Frylow',
+      outcome: '35% faster follow-up & clean pipeline tracking',
+      summary:
+        'Built and maintained prospect lists in Apollo.io, configured automated follow-up sequences in HubSpot & GoHighLevel, and managed daily discovery call scheduling.',
+      tools: ['HubSpot CRM', 'GoHighLevel', 'Apollo.io'],
+    },
+    {
+      id: 'sample-2',
+      title: 'Executive Inbox Zero & Calendar System',
+      category: 'Admin & Calendar',
+      client: 'Remote VA PH Clients',
+      outcome: '10+ hours saved weekly for founders',
+      summary:
+        'Implemented color-coded inbox triage, canned response templates, and multi-timezone calendar coordination across Google Workspace and Microsoft 365.',
+      tools: ['Google Workspace', 'Calendly', 'Slack'],
+    },
+    {
+      id: 'sample-3',
+      title: 'Multi-Channel Social & Content Calendar',
+      category: 'Social Media',
+      client: 'Reyes Royalty Construction',
+      outcome: 'Consistent 4x/week posting & faster DM replies',
+      summary:
+        'Designed branded graphics in Canva, scheduled weekly posts via Meta Business Suite, and handled incoming client inquiries across Facebook & Instagram.',
+      tools: ['Canva', 'Meta Business Suite', 'CapCut'],
+    },
+    {
+      id: 'sample-4',
+      title: 'E-Commerce Order & Customer Support Desk',
+      category: 'E-Commerce & Support',
+      client: 'Shopify Store Operations',
+      outcome: '98% on-time ticket & order resolution',
+      summary:
+        'Managed Shopify product listings, inventory updates, shipping status notifications, and empathetic customer email/chat support.',
+      tools: ['Shopify', 'Zendesk', 'Excel'],
+    },
+  ],
+  certifications: [
+    {
+      id: 'cert-1',
+      title: 'HubSpot Inbound Sales & CRM Certification',
+      issuer: 'HubSpot Academy',
+      year: '2025',
+    },
+    {
+      id: 'cert-2',
+      title: 'GoHighLevel (GHL) Workflow & Funnel Operations',
+      issuer: 'GHL Specialist Training',
+      year: '2025',
+    },
+    {
+      id: 'cert-3',
+      title: 'Google Workspace Executive Productivity',
+      issuer: 'Google Cloud Skills',
+      year: '2024',
+    },
+  ],
+  availability: {
+    acceptingClients: true,
+    statusLabel: 'Available for Full-Time & Part-Time Remote Roles',
+    workingHours: 'Flexible — US (EST/PST), UK (GMT) & AU (AEST) overlap',
+    timezone: 'Asia/Manila (UTC+8)',
+    weeklyDays: 'Monday – Friday (Weekend coverage on request)',
+    bookingNote: 'Book a free 20-minute discovery call to discuss your workflow, tools, and hours needed.',
+  },
+}
+
+let cachedPortfolioCMS: EditablePortfolioCMS | null = null
+let pendingPortfolioCMSFetch: Promise<EditablePortfolioCMS> | null = null
+const portfolioCMSListeners = new Set<(c: EditablePortfolioCMS) => void>()
+
+function mergePortfolioCMS(raw: unknown): EditablePortfolioCMS {
+  if (!raw || typeof raw !== 'object') return defaultPortfolioCMS
+  const obj = raw as Partial<EditablePortfolioCMS>
+  return {
+    services:
+      Array.isArray(obj.services) && obj.services.length > 0
+        ? obj.services
+        : defaultPortfolioCMS.services,
+    samples:
+      Array.isArray(obj.samples) && obj.samples.length > 0
+        ? obj.samples
+        : defaultPortfolioCMS.samples,
+    certifications:
+      Array.isArray(obj.certifications) && obj.certifications.length > 0
+        ? obj.certifications
+        : defaultPortfolioCMS.certifications,
+    availability: {
+      ...defaultPortfolioCMS.availability,
+      ...(obj.availability && typeof obj.availability === 'object' ? obj.availability : {}),
+    },
+  }
+}
+
+export function setCachedPortfolioCMS(next: EditablePortfolioCMS) {
+  cachedPortfolioCMS = next
+  portfolioCMSListeners.forEach((fn) => fn(next))
+}
+
+async function loadPortfolioCMSOnce(): Promise<EditablePortfolioCMS> {
+  if (cachedPortfolioCMS) return cachedPortfolioCMS
+  if (!isSupabaseConfigured || !supabase) {
+    cachedPortfolioCMS = defaultPortfolioCMS
+    return cachedPortfolioCMS
+  }
+  if (!pendingPortfolioCMSFetch) {
+    pendingPortfolioCMSFetch = (async () => {
+      try {
+        const { data } = await supabase
+          .from('site_content')
+          .select('value')
+          .eq('key', 'portfolio_cms')
+          .maybeSingle()
+        const merged = mergePortfolioCMS(data?.value)
+        cachedPortfolioCMS = merged
+        return merged
+      } catch {
+        return defaultPortfolioCMS
+      } finally {
+        pendingPortfolioCMSFetch = null
+      }
+    })()
+  }
+  return pendingPortfolioCMSFetch
+}
+
+/**
+ * Returns live Services, Portfolio Samples, Certifications, and Availability
+ * from Supabase `site_content` (key = "portfolio_cms") with static defaults.
+ */
+export function usePortfolioCMS(): EditablePortfolioCMS {
+  const [data, setData] = useState<EditablePortfolioCMS>(
+    () => cachedPortfolioCMS ?? defaultPortfolioCMS,
+  )
+
+  useEffect(() => {
+    portfolioCMSListeners.add(setData)
+    loadPortfolioCMSOnce().then((loaded) => setData(loaded))
+    return () => {
+      portfolioCMSListeners.delete(setData)
     }
   }, [])
 
