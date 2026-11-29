@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Activity,
   ArrowRight,
+  Bell,
   Bot,
   Briefcase,
   Calendar,
@@ -352,6 +353,113 @@ export function AdminDashboard({ session }: { session: Session }) {
 
   const pendingReviews = reviews.filter((r) => !r.approved).length
   const unreadMessages = messages.filter((m) => !m.read).length
+  const pendingAppointments = appointments.filter((a) => a.status === 'pending').length
+
+  const [notifOpen, setNotifOpen] = useState(false)
+  const notifRef = useRef<HTMLDivElement | null>(null)
+  const [seenNotifIds, setSeenNotifIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('admin_seen_notifs_v1')
+      return raw ? (JSON.parse(raw) as string[]) : []
+    } catch {
+      return []
+    }
+  })
+
+  useEffect(() => {
+    if (!notifOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false)
+      }
+    }
+    window.addEventListener('mousedown', onDown)
+    return () => window.removeEventListener('mousedown', onDown)
+  }, [notifOpen])
+
+  const notifications = useMemo(() => {
+    const list: Array<{
+      id: string
+      title: string
+      detail: string
+      time: string
+      tab: Tab
+      kind: 'message' | 'review' | 'appointment' | 'chat'
+    }> = []
+
+    messages
+      .filter((m) => !m.read)
+      .forEach((m) =>
+        list.push({
+          id: `msg-${m.id}`,
+          title: `New message from ${m.name}`,
+          detail: m.message,
+          time: m.created_at,
+          tab: 'messages',
+          kind: 'message',
+        }),
+      )
+
+    reviews
+      .filter((r) => !r.approved)
+      .forEach((r) =>
+        list.push({
+          id: `rev-${r.id}`,
+          title: `Pending review from ${r.name} (${r.rating}★)`,
+          detail: r.comment,
+          time: r.created_at,
+          tab: 'reviews',
+          kind: 'review',
+        }),
+      )
+
+    appointments
+      .filter((a) => a.status === 'pending')
+      .forEach((a) =>
+        list.push({
+          id: `apt-${a.id}`,
+          title: `Booking request: ${a.client_name}`,
+          detail: `${a.preferred_date} · ${a.preferred_time}`,
+          time: a.created_at,
+          tab: 'appointments',
+          kind: 'appointment',
+        }),
+      )
+
+    chatLogs
+      .filter((c) => c.matched_rule !== 'admin_reply' && c.visitor_message)
+      .slice(0, 10)
+      .forEach((c) =>
+        list.push({
+          id: `chat-${c.id}`,
+          title:
+            c.matched_rule === 'live_chat'
+              ? `Live chat from ${c.session_id.slice(-6)}`
+              : `Visitor chat (${c.session_id.slice(-6)})`,
+          detail: c.visitor_message,
+          time: c.created_at,
+          tab: 'chatlogs',
+          kind: 'chat',
+        }),
+      )
+
+    list.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime())
+    return list.slice(0, 20)
+  }, [messages, reviews, appointments, chatLogs])
+
+  const seenSet = useMemo(() => new Set(seenNotifIds), [seenNotifIds])
+  const unreadNotifCount = useMemo(
+    () => notifications.filter((n) => !seenSet.has(n.id)).length,
+    [notifications, seenSet],
+  )
+
+  const markNotifsSeen = (ids: string[]) => {
+    const merged = Array.from(new Set([...seenNotifIds, ...ids])).slice(-200)
+    setSeenNotifIds(merged)
+    try {
+      window.localStorage.setItem('admin_seen_notifs_v1', JSON.stringify(merged))
+    } catch {}
+  }
   const avgRating = useMemo(() => {
     const approved = reviews.filter((r) => r.approved)
     if (approved.length === 0) return '—'
@@ -363,8 +471,6 @@ export function AdminDashboard({ session }: { session: Session }) {
     setTab(next)
     setSidebarOpen(false)
   }
-
-  const pendingAppointments = appointments.filter((a) => a.status === 'pending').length
 
   const sectionTitle =
     tab === 'dashboard'
@@ -544,7 +650,88 @@ export function AdminDashboard({ session }: { session: Session }) {
         <main className="w-full flex-1 px-5 py-8 sm:px-8 lg:px-10">
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-2xl text-ink sm:text-3xl">{sectionTitle}</h2>
-            <LiveClock />
+            <div className="flex items-center gap-2.5">
+              {/* Activity Notification Bell */}
+              <div className="relative" ref={notifRef}>
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen((v) => !v)}
+                  aria-label="Notifications"
+                  className="relative grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink-dim transition-colors hover:border-brand hover:text-ink"
+                >
+                  <Bell size={16} />
+                  {unreadNotifCount > 0 && (
+                    <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+                      {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                    </span>
+                  )}
+                </button>
+
+                {notifOpen && (
+                  <div className="absolute right-0 z-40 mt-2 w-80 overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl sm:w-96">
+                    <div className="flex items-center justify-between border-b border-line px-4 py-3">
+                      <span className="text-xs font-semibold text-ink">
+                        System Activity ({notifications.length})
+                      </span>
+                      {unreadNotifCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => markNotifsSeen(notifications.map((n) => n.id))}
+                          className="text-[11px] font-semibold text-brand hover:underline"
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="max-h-80 divide-y divide-line overflow-y-auto">
+                      {notifications.length === 0 ? (
+                        <p className="px-4 py-8 text-center text-xs text-ink-dim">
+                          No recent system activity.
+                        </p>
+                      ) : (
+                        notifications.map((n) => {
+                          const isUnread = !seenSet.has(n.id)
+                          return (
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={() => {
+                                markNotifsSeen([n.id])
+                                setNotifOpen(false)
+                                selectTab(n.tab)
+                              }}
+                              className={`flex w-full items-start gap-2.5 px-4 py-3 text-left transition-colors hover:bg-bg ${
+                                isUnread ? 'bg-brand/5' : ''
+                              }`}
+                            >
+                              <span
+                                className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                                  isUnread ? 'bg-brand' : 'bg-transparent'
+                                }`}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-xs font-semibold text-ink">
+                                  {n.title}
+                                </p>
+                                <p className="mt-0.5 line-clamp-1 text-[11px] text-ink-dim">
+                                  {n.detail}
+                                </p>
+                                <p className="mt-1 text-[10px] text-ink-dim/60">
+                                  {formatDate(n.time)}
+                                </p>
+                              </div>
+                            </button>
+                          )
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <LiveClock />
+            </div>
           </div>
 
           {loading ? (
