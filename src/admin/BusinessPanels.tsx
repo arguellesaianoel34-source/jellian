@@ -6,12 +6,16 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   DollarSign,
+  ExternalLink,
+  Mail,
   Plus,
   Save,
   Square,
   Trash2,
   Users,
+  X,
 } from 'lucide-react'
 import type {
   AppointmentRow,
@@ -44,6 +48,23 @@ export function AppointmentsPanel({
     return new Date(now.getFullYear(), now.getMonth(), 1)
   })
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
+  const [modalDate, setModalDate] = useState<string | null>(null)
+  const [emailDraftApt, setEmailDraftApt] = useState<AppointmentRow | null>(null)
+  const [emailSubject, setEmailSubject] = useState('')
+  const [emailBody, setEmailBody] = useState('')
+  const [copiedEmail, setCopiedEmail] = useState(false)
+
+  const openAcceptAndEmail = async (apt: AppointmentRow) => {
+    if (apt.status !== 'confirmed') {
+      await onUpdateStatus(apt.id, 'confirmed')
+    }
+    const subj = `Confirmed: Discovery Call on ${apt.preferred_date} (${apt.preferred_time})`
+    const body = `Hi ${apt.client_name},\n\nYour discovery call for ${apt.service_interest} has been confirmed!\n\nDate: ${apt.preferred_date}\nTime: ${apt.preferred_time}\n\nPlease let me know if you need a Google Meet or Zoom link, or if anything changes.\n\nLooking forward to speaking with you!\n\nBest regards,\nJelian`
+    setEmailDraftApt({ ...apt, status: 'confirmed' })
+    setEmailSubject(subj)
+    setEmailBody(body)
+    setCopiedEmail(false)
+  }
 
   const bookingsByDate = useMemo(() => {
     const map = new Map<string, AppointmentRow[]>()
@@ -240,9 +261,11 @@ export function AppointmentsPanel({
               <button
                 key={cell.dateStr}
                 type="button"
-                onClick={() =>
-                  setSelectedDate(isSelected ? null : cell.dateStr)
-                }
+                onClick={() => {
+                  setSelectedDate(cell.dateStr)
+                  setModalDate(cell.dateStr)
+                  setEmailDraftApt(null)
+                }}
                 className={`flex h-14 flex-col items-start justify-between rounded-xl border p-1.5 text-left transition-all ${
                   isSelected
                     ? 'border-brand bg-brand/15 ring-2 ring-brand/25'
@@ -338,6 +361,159 @@ export function AppointmentsPanel({
           </div>
         )}
       </section>
+
+      {/* Date Booking Modal (Accept & Direct to Email Confirmation) */}
+      {modalDate && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-xs"
+          onClick={() => {
+            setModalDate(null)
+            setEmailDraftApt(null)
+          }}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-between border-b border-line pb-3">
+              <div>
+                <h3 className="font-display text-lg text-ink">
+                  Bookings on {modalDate}
+                </h3>
+                <p className="text-xs text-ink-dim">
+                  Accept a booking to confirm and send an email directly to the client
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalDate(null)
+                  setEmailDraftApt(null)
+                }}
+                aria-label="Close modal"
+                className="rounded-full p-1.5 text-ink-dim hover:bg-bg hover:text-ink"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {(bookingsByDate.get(modalDate) ?? []).length === 0 ? (
+              <p className="py-8 text-center text-sm text-ink-dim">
+                No bookings scheduled on {modalDate}.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {(bookingsByDate.get(modalDate) ?? []).map((apt) => (
+                  <div
+                    key={apt.id}
+                    className="rounded-xl border border-line bg-bg/60 p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-ink">{apt.client_name}</span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ${
+                              apt.status === 'confirmed'
+                                ? 'bg-emerald-500/15 text-emerald-400'
+                                : apt.status === 'cancelled'
+                                  ? 'bg-red-500/15 text-red-400'
+                                  : 'bg-amber-500/15 text-amber-400'
+                            }`}
+                          >
+                            {apt.status}
+                          </span>
+                        </div>
+                        <p className="text-xs text-ink-dim">{apt.client_email}</p>
+                        <p className="mt-1 font-mono text-xs font-semibold text-brand">
+                          {apt.preferred_time}
+                        </p>
+                        <p className="mt-0.5 text-xs text-ink-dim">{apt.service_interest}</p>
+                        {apt.notes && <p className="mt-2 text-xs text-ink-dim">{apt.notes}</p>}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void openAcceptAndEmail(apt)}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-brand-2"
+                      >
+                        <Check size={14} />
+                        {apt.status === 'confirmed' ? 'Email Client' : 'Accept & Confirm'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Direct Email Confirmation Form */}
+            {emailDraftApt && (
+              <div className="mt-5 rounded-xl border border-brand/30 bg-brand/5 p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand">
+                    <Mail size={14} />
+                    Confirm via Email to {emailDraftApt.client_email}
+                  </span>
+                  <span className="text-[11px] font-semibold text-emerald-500">
+                    Status set to Confirmed
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-2.5">
+                  <input
+                    type="text"
+                    value={emailSubject}
+                    onChange={(e) => setEmailSubject(e.target.value)}
+                    className={field}
+                  />
+                  <textarea
+                    rows={5}
+                    value={emailBody}
+                    onChange={(e) => setEmailBody(e.target.value)}
+                    className={field}
+                  />
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <a
+                      href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+                        emailDraftApt.client_email,
+                      )}&su=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-2"
+                    >
+                      <ExternalLink size={13} />
+                      Open in Gmail
+                    </a>
+                    <a
+                      href={`mailto:${emailDraftApt.client_email}?subject=${encodeURIComponent(
+                        emailSubject,
+                      )}&body=${encodeURIComponent(emailBody)}`}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-4 py-2 text-xs font-semibold text-ink hover:border-brand"
+                    >
+                      <Mail size={13} />
+                      Open Email App
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(
+                          `To: ${emailDraftApt.client_email}\nSubject: ${emailSubject}\n\n${emailBody}`,
+                        )
+                        setCopiedEmail(true)
+                        setTimeout(() => setCopiedEmail(false), 2000)
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 py-2 text-xs font-semibold text-ink-dim hover:border-brand hover:text-ink"
+                    >
+                      <Copy size={13} />
+                      {copiedEmail ? 'Copied!' : 'Copy'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
