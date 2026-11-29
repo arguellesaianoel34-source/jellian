@@ -5,10 +5,13 @@ import { runChatAutomation } from '../lib/chatAutomation'
 import { isSupabaseConfigured, supabase, type ChatLogRow } from '../lib/supabase'
 import { useChatAutomationConfig, useSiteProfile } from '../lib/useSiteContent'
 
+const LIVE_CHAT_TIMEOUT_MS = 10 * 60 * 1000 // 10 minutes
+
 interface ChatMessage {
   id: string
   sender: 'assistant' | 'user'
   text: string
+  createdAt?: number
 }
 
 // ----- Visitor fingerprint -----
@@ -213,7 +216,7 @@ export function ChatSupport() {
 
     const syncAdminReplies = async () => {
       const sid = sessionIdRef.current
-      const found: Array<{ id: string; text: string }> = []
+      const found: Array<{ id: string; text: string; createdAt: number }> = []
 
       // 1. Check localStorage backup (same-browser testing / offline fallback)
       try {
@@ -223,7 +226,13 @@ export function ChatSupport() {
           list
             .filter((r) => r.session_id === sid && r.matched_rule === 'admin_reply' && r.bot_reply)
             .reverse()
-            .forEach((r) => found.push({ id: `admin-${r.id}`, text: r.bot_reply }))
+            .forEach((r) =>
+              found.push({
+                id: `admin-${r.id}`,
+                text: r.bot_reply,
+                createdAt: new Date(r.created_at).getTime() || Date.now(),
+              }),
+            )
         }
       } catch {}
 
@@ -232,9 +241,13 @@ export function ChatSupport() {
         try {
           const { data, error } = await supabase.rpc('get_admin_replies', { p_session_id: sid })
           if (!error && Array.isArray(data)) {
-            data.forEach((r: { id: string; bot_reply: string }) => {
+            data.forEach((r: { id: string; bot_reply: string; created_at?: string }) => {
               if (r.bot_reply && !found.some((f) => f.id === `admin-${r.id}`)) {
-                found.push({ id: `admin-${r.id}`, text: r.bot_reply })
+                found.push({
+                  id: `admin-${r.id}`,
+                  text: r.bot_reply,
+                  createdAt: r.created_at ? new Date(r.created_at).getTime() || Date.now() : Date.now(),
+                })
               }
             })
           }
@@ -242,13 +255,28 @@ export function ChatSupport() {
       }
 
       if (!active || found.length === 0) return
+      const foundMap = new Map(found.map((f) => [f.id, f]))
       setMessages((prev) => {
-        const existingIds = new Set(prev.map((m) => m.id))
+        let changed = false
+        const updated = prev.map((m) => {
+          const match = foundMap.get(m.id)
+          if (match && !m.createdAt) {
+            changed = true
+            return { ...m, createdAt: match.createdAt }
+          }
+          return m
+        })
+        const existingIds = new Set(updated.map((m) => m.id))
         const incoming = found.filter((f) => !existingIds.has(f.id))
-        if (incoming.length === 0) return prev
+        if (incoming.length === 0) return changed ? updated : prev
         return [
-          ...prev,
-          ...incoming.map((f) => ({ id: f.id, sender: 'assistant' as const, text: f.text })),
+          ...updated,
+          ...incoming.map((f) => ({
+            id: f.id,
+            sender: 'assistant' as const,
+            text: f.text,
+            createdAt: f.createdAt,
+          })),
         ]
       })
     }
@@ -290,7 +318,22 @@ export function ChatSupport() {
     }
   }, [open])
 
-  const hasAdminReplied = messages.some((m) => m.id.startsWith('admin-'))
+  const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    if (!open) return
+    setNow(Date.now())
+    const tick = window.setInterval(() => setNow(Date.now()), 15000)
+    return () => window.clearInterval(tick)
+  }, [open])
+
+  const latestAdminReplyAt = messages.reduce(
+    (max, m) => (m.id.startsWith('admin-') ? Math.max(max, m.createdAt ?? 0) : max),
+    0,
+  )
+  // Live chat stays active for 10 minutes after the last admin reply; after that, automation resumes
+  const hasAdminReplied =
+    latestAdminReplyAt > 0 && now - latestAdminReplyAt < LIVE_CHAT_TIMEOUT_MS
 
   const persistChatLog = (visitorMessage: string, botReply: string, matchedRule: string | null) => {
     const logEntry: ChatLogRow = {
@@ -361,8 +404,10 @@ export function ChatSupport() {
     setMessages(nextHistory)
     setInput('')
 
-    // Once the admin has replied in this session, pause automated bot replies
-    if (hasAdminReplied) {
+    // Once the admin has replied, pause automated bot replies for 10 minutes
+    const liveActive =
+      latestAdminReplyAt > 0 && Date.now() - latestAdminReplyAt < LIVE_CHAT_TIMEOUT_MS
+    if (liveActive) {
       persistChatLog(trimmed, '', 'live_chat')
       return
     }
