@@ -6,6 +6,7 @@ import {
   Bot,
   Check,
   CheckCheck,
+  Copy,
   EyeOff,
   FileEdit,
   GitBranch,
@@ -700,6 +701,7 @@ function MessagesPanel({
   const [replyingTo, setReplyingTo] = useState<string | null>(null)
   const [replyText, setReplyText] = useState('')
   const [replySent, setReplySent] = useState<string | null>(null)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
 
   const unreadCount = messages.filter((m) => !m.read).length
   const filtered = useMemo(() => {
@@ -727,17 +729,40 @@ function MessagesPanel({
     setReplyText('')
   }
 
-  const sendReply = (m: MessageRow) => {
-    if (!replyText.trim()) return
-    const subject = encodeURIComponent(`Re: your message to ${profile.name}`)
-    const body = encodeURIComponent(
-      `Hi ${m.name},\n\n${replyText.trim()}\n\n---\nBest regards,\n${profile.name}\n\n` +
-      `--- Original message ---\n${m.message}`
-    )
-    window.open(`mailto:${m.email}?subject=${subject}&body=${body}`, '_blank')
+  const buildReplyBody = (m: MessageRow) =>
+    `Hi ${m.name},\n\n${replyText.trim()}\n\n---\nBest regards,\n${profile.name}\n\n` +
+    `--- Original message ---\n${m.message}`
+
+  const finishReply = (m: MessageRow) => {
+    if (!m.read) onToggleRead(m.id, true)
     setReplySent(m.id)
     setReplyingTo(null)
     setReplyText('')
+  }
+
+  const sendReply = (m: MessageRow, mode: 'gmail' | 'mailto') => {
+    if (!replyText.trim()) return
+    const subjectText = `Re: your message to ${profile.name}`
+    const bodyText = buildReplyBody(m)
+
+    if (mode === 'gmail') {
+      const gmailUrl =
+        `https://mail.google.com/mail/?view=cm&fs=1` +
+        `&to=${encodeURIComponent(m.email)}` +
+        `&su=${encodeURIComponent(subjectText)}` +
+        `&body=${encodeURIComponent(bodyText)}`
+      window.open(gmailUrl, '_blank', 'noopener,noreferrer')
+    } else {
+      window.location.href = `mailto:${m.email}?subject=${encodeURIComponent(subjectText)}&body=${encodeURIComponent(bodyText)}`
+    }
+    finishReply(m)
+  }
+
+  const copyReply = async (m: MessageRow) => {
+    if (!replyText.trim() || !navigator.clipboard) return
+    await navigator.clipboard.writeText(buildReplyBody(m))
+    setCopiedId(m.id)
+    window.setTimeout(() => setCopiedId((prev) => (prev === m.id ? null : prev)), 2000)
   }
 
   if (messages.length === 0) return <Empty label="No messages yet." />
@@ -864,11 +889,11 @@ function MessagesPanel({
                           className="w-full resize-none rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none transition-all focus:border-brand focus:ring-2 focus:ring-brand/15"
                         />
 
-                        <div className="mt-3 flex items-center justify-between gap-3">
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                           <p className="text-xs text-ink-dim">
-                            Opens your email client with this reply pre-filled.
+                            Pre-fills your reply in Gmail or your default email app.
                           </p>
-                          <div className="flex gap-2">
+                          <div className="flex flex-wrap gap-2">
                             <button
                               type="button"
                               onClick={closeReply}
@@ -878,11 +903,28 @@ function MessagesPanel({
                             </button>
                             <button
                               type="button"
-                              onClick={() => sendReply(m)}
+                              onClick={() => copyReply(m)}
+                              disabled={!replyText.trim()}
+                              className="flex items-center gap-1.5 rounded-full border border-line px-4 py-2 text-xs font-semibold text-ink-dim transition-colors hover:border-brand hover:text-ink disabled:opacity-50"
+                            >
+                              {copiedId === m.id ? <Check size={13} /> : <Copy size={13} />}
+                              {copiedId === m.id ? 'Copied' : 'Copy'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => sendReply(m, 'mailto')}
+                              disabled={!replyText.trim()}
+                              className="flex items-center gap-1.5 rounded-full border border-line px-4 py-2 text-xs font-semibold text-ink-dim transition-colors hover:border-brand hover:text-ink disabled:opacity-50"
+                            >
+                              <Mail size={13} /> Email App
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => sendReply(m, 'gmail')}
                               disabled={!replyText.trim()}
                               className="flex items-center gap-1.5 rounded-full bg-brand px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-brand-2 disabled:opacity-50"
                             >
-                              <Reply size={13} /> Send Reply
+                              <Reply size={13} /> Open in Gmail
                             </button>
                           </div>
                         </div>
