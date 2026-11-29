@@ -261,6 +261,68 @@ export function ChatSupport() {
     }
   }, [open])
 
+  const hasAdminReplied = messages.some((m) => m.id.startsWith('admin-'))
+
+  const persistChatLog = (visitorMessage: string, botReply: string, matchedRule: string | null) => {
+    const logEntry: ChatLogRow = {
+      id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      session_id: sessionIdRef.current,
+      visitor_message: visitorMessage.slice(0, 500),
+      bot_reply: botReply.slice(0, 2000),
+      matched_rule: matchedRule,
+      created_at: new Date().toISOString(),
+      ip_address: visitorInfoRef.current?.ip_address ?? null,
+      city: visitorInfoRef.current?.city ?? null,
+      region: visitorInfoRef.current?.region ?? null,
+      country: visitorInfoRef.current?.country ?? null,
+      timezone: visitorInfoRef.current?.timezone ?? null,
+      device_type: visitorInfoRef.current?.device_type ?? null,
+      browser: visitorInfoRef.current?.browser ?? null,
+      os: visitorInfoRef.current?.os ?? null,
+      screen_size: visitorInfoRef.current?.screen_size ?? null,
+    }
+
+    // 1. Immediately store to browser localStorage backup list
+    try {
+      const raw = window.localStorage.getItem('portfolio_chat_logs_v1')
+      const existing: ChatLogRow[] = raw ? JSON.parse(raw) : []
+      existing.unshift(logEntry)
+      window.localStorage.setItem('portfolio_chat_logs_v1', JSON.stringify(existing.slice(0, 200)))
+    } catch (err) {
+      console.warn('Could not save chat log to localStorage backup:', err)
+    }
+
+    // 2. Persist to Supabase if configured (non-blocking, with fallback)
+    if (isSupabaseConfigured && supabase) {
+      const client = supabase
+      const corePayload = {
+        session_id: logEntry.session_id,
+        visitor_message: logEntry.visitor_message,
+        bot_reply: logEntry.bot_reply,
+        matched_rule: logEntry.matched_rule,
+      }
+      const fullPayload = {
+        ...corePayload,
+        ...(visitorInfoRef.current ?? {}),
+      }
+
+      void (async () => {
+        try {
+          const { error } = await client.from('chat_logs').insert(fullPayload)
+          if (error) {
+            // Retry with core columns if tracking columns are not yet in the DB schema
+            const retry = await client.from('chat_logs').insert(corePayload)
+            if (retry.error) {
+              console.warn('[ChatSupport] Note: Supabase chat_logs table needs setup:', retry.error.message)
+            }
+          }
+        } catch (err) {
+          console.warn('[ChatSupport] Supabase insert failed:', err)
+        }
+      })()
+    }
+  }
+
   const sendPrompt = (text: string) => {
     const trimmed = text.trim()
     if (!trimmed || thinking) return
@@ -269,6 +331,13 @@ export function ChatSupport() {
     const nextHistory = [...messages, userMsg]
     setMessages(nextHistory)
     setInput('')
+
+    // Once the admin has replied in this session, pause automated bot replies
+    if (hasAdminReplied) {
+      persistChatLog(trimmed, '', 'live_chat')
+      return
+    }
+
     setThinking(true)
 
     // Slight delay simulates natural "typing" time (scales with response length)
@@ -283,64 +352,7 @@ export function ChatSupport() {
       if (reply.suggestedPrompts?.length) setPrompts(reply.suggestedPrompts)
       if (reply.openForm) setShowContactForm(true)
 
-      // Prepare log record
-      const logEntry: ChatLogRow = {
-        id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        session_id: sessionIdRef.current,
-        visitor_message: trimmed.slice(0, 500),
-        bot_reply: reply.text.slice(0, 2000),
-        matched_rule: reply.matchedRule ?? null,
-        created_at: new Date().toISOString(),
-        ip_address: visitorInfoRef.current?.ip_address ?? null,
-        city: visitorInfoRef.current?.city ?? null,
-        region: visitorInfoRef.current?.region ?? null,
-        country: visitorInfoRef.current?.country ?? null,
-        timezone: visitorInfoRef.current?.timezone ?? null,
-        device_type: visitorInfoRef.current?.device_type ?? null,
-        browser: visitorInfoRef.current?.browser ?? null,
-        os: visitorInfoRef.current?.os ?? null,
-        screen_size: visitorInfoRef.current?.screen_size ?? null,
-      }
-
-      // 1. Immediately store to browser localStorage backup list
-      try {
-        const raw = window.localStorage.getItem('portfolio_chat_logs_v1')
-        const existing: ChatLogRow[] = raw ? JSON.parse(raw) : []
-        existing.unshift(logEntry)
-        window.localStorage.setItem('portfolio_chat_logs_v1', JSON.stringify(existing.slice(0, 200)))
-      } catch (err) {
-        console.warn('Could not save chat log to localStorage backup:', err)
-      }
-
-      // 2. Persist to Supabase if configured (non-blocking, with fallback)
-      if (isSupabaseConfigured && supabase) {
-        const client = supabase
-        const corePayload = {
-          session_id: logEntry.session_id,
-          visitor_message: logEntry.visitor_message,
-          bot_reply: logEntry.bot_reply,
-          matched_rule: logEntry.matched_rule,
-        }
-        const fullPayload = {
-          ...corePayload,
-          ...(visitorInfoRef.current ?? {}),
-        }
-
-        void (async () => {
-          try {
-            const { error } = await client.from('chat_logs').insert(fullPayload)
-            if (error) {
-              // Retry with core columns if tracking columns are not yet in the DB schema
-              const retry = await client.from('chat_logs').insert(corePayload)
-              if (retry.error) {
-                console.warn('[ChatSupport] Note: Supabase chat_logs table needs setup:', retry.error.message)
-              }
-            }
-          } catch (err) {
-            console.warn('[ChatSupport] Supabase insert failed:', err)
-          }
-        })()
-      }
+      persistChatLog(trimmed, reply.text, reply.matchedRule ?? null)
     }, delay)
   }
 
@@ -348,10 +360,13 @@ export function ChatSupport() {
     const fresh: ChatMessage[] = [
       { id: 'welcome', sender: 'assistant', text: chatConfig.greetingMessage },
     ]
+    const nextSid = `sess-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    sessionIdRef.current = nextSid
     setMessages(fresh)
     setShowContactForm(false)
     setPrompts(chatConfig.rules.filter((r) => r.enabled).slice(0, 4).map((r) => r.label))
     try {
+      window.localStorage.setItem(CHAT_SESSION_KEY, nextSid)
       window.localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(fresh))
     } catch {
       // ignore
@@ -508,21 +523,27 @@ export function ChatSupport() {
                 </div>
               )}
 
-              {/* Quick prompts */}
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {prompts.map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => sendPrompt(q)}
-                    disabled={thinking}
-                    className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-ink-dim transition-colors hover:border-brand hover:text-brand disabled:opacity-50"
-                  >
-                    <Sparkles size={11} className="text-brand" />
-                    {q}
-                  </button>
-                ))}
-              </div>
+              {/* Quick prompts (hidden once admin takes over the chat) */}
+              {hasAdminReplied ? (
+                <p className="pt-1 text-center text-[11px] text-ink-dim">
+                  Live chat with {liveProfile.firstName} — automated replies paused
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {prompts.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => sendPrompt(q)}
+                      disabled={thinking}
+                      className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-ink-dim transition-colors hover:border-brand hover:text-brand disabled:opacity-50"
+                    >
+                      <Sparkles size={11} className="text-brand" />
+                      {q}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {/* Inline direct message form */}
               {showContactForm && (

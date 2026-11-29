@@ -1660,6 +1660,10 @@ function ChatLogsPanel({
                                 <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-400">
                                   Admin Reply
                                 </span>
+                              ) : log.matched_rule === 'live_chat' ? (
+                                <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-sky-400">
+                                  Live Chat
+                                </span>
                               ) : log.matched_rule ? (
                                 <span className="rounded-full bg-brand/10 px-2.5 py-0.5 text-[11px] font-semibold text-brand">
                                   {log.matched_rule}
@@ -1685,17 +1689,19 @@ function ChatLogsPanel({
                             </div>
                           )}
                           {/* Bot or Admin reply bubble */}
-                          <div className="flex justify-start">
-                            <p
-                              className={`max-w-[80%] whitespace-pre-line rounded-2xl rounded-bl-sm px-4 py-2.5 text-sm ${
-                                isAdminReply
-                                  ? 'border border-emerald-500/30 bg-emerald-500/10 text-ink'
-                                  : 'bg-bg text-ink-dim'
-                              }`}
-                            >
-                              {log.bot_reply}
-                            </p>
-                          </div>
+                          {log.bot_reply && (
+                            <div className="flex justify-start">
+                              <p
+                                className={`max-w-[80%] whitespace-pre-line rounded-2xl rounded-bl-sm px-4 py-2.5 text-sm ${
+                                  isAdminReply
+                                    ? 'border border-emerald-500/30 bg-emerald-500/10 text-ink'
+                                    : 'bg-bg text-ink-dim'
+                                }`}
+                              >
+                                {log.bot_reply}
+                              </p>
+                            </div>
+                          )}
                         </div>
                       )
                     })}
