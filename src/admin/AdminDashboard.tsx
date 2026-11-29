@@ -50,6 +50,7 @@ import {
   type EditableProfile,
 } from '../lib/useSiteContent'
 import { profile } from '../data/content'
+import { LiveClock } from '../components/LiveClock'
 
 type Tab = 'dashboard' | 'reviews' | 'messages' | 'content' | 'automation' | 'chatlogs' | 'account'
 type ReviewFilter = 'all' | 'pending' | 'approved'
@@ -427,8 +428,9 @@ export function AdminDashboard({ session }: { session: Session }) {
         </header>
 
         <main className="w-full flex-1 px-5 py-8 sm:px-8 lg:px-10">
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-2xl text-ink sm:text-3xl">{sectionTitle}</h2>
+            <LiveClock />
           </div>
 
           {loading ? (

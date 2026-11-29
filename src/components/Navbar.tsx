@@ -4,6 +4,7 @@ import { Download, Menu, X } from 'lucide-react'
 import { navLinks } from '../data/content'
 import { useSiteProfile } from '../lib/useSiteContent'
 import { openResumeModal } from './ResumeModal'
+import { LiveClock } from './LiveClock'
 
 export function Navbar() {
   const liveProfile = useSiteProfile()
@@ -56,10 +57,13 @@ export function Navbar() {
       />
 
       <div className="container-full flex items-center justify-between py-4">
-        <a href="#home" className="font-display text-xl font-bold transition-opacity hover:opacity-70">
-          {liveProfile.firstName}
-          <span className="text-brand">.</span>
-        </a>
+        <div className="flex items-center gap-4">
+          <a href="#home" className="font-display text-xl font-bold transition-opacity hover:opacity-70">
+            {liveProfile.firstName}
+            <span className="text-brand">.</span>
+          </a>
+          <LiveClock className="hidden sm:inline-flex" />
+        </div>
 
         {/* Desktop links */}
         <nav className="hidden items-center gap-8 md:flex">
