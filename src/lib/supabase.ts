@@ -27,6 +27,7 @@ export interface ReviewRow {
   comment: string
   approved: boolean
   created_at: string
+  deleted_at?: string | null
 }
 
 export interface MessageRow {
@@ -36,6 +37,7 @@ export interface MessageRow {
   message: string
   read: boolean
   created_at: string
+  deleted_at?: string | null
 }
 
 export interface SiteContentRow {
@@ -51,6 +53,7 @@ export interface ChatLogRow {
   bot_reply: string
   matched_rule: string | null
   created_at: string
+  deleted_at?: string | null
   ip_address?: string | null
   city?: string | null
   region?: string | null
@@ -73,6 +76,7 @@ export interface AppointmentRow {
   notes: string
   status: 'pending' | 'confirmed' | 'completed' | 'cancelled'
   created_at: string
+  deleted_at?: string | null
 }
 
 export interface ClientRow {
@@ -84,6 +88,7 @@ export interface ClientRow {
   status: 'active' | 'paused' | 'completed'
   notes: string
   created_at: string
+  deleted_at?: string | null
 }
 
 export interface VaTaskRow {
@@ -94,6 +99,7 @@ export interface VaTaskRow {
   due_date: string
   completed: boolean
   created_at: string
+  deleted_at?: string | null
 }
 
 export interface InvoiceRow {
@@ -107,4 +113,5 @@ export interface InvoiceRow {
   due_date: string
   status: 'draft' | 'sent' | 'paid'
   created_at: string
+  deleted_at?: string | null
 }

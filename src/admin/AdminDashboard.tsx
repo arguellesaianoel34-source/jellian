@@ -82,6 +82,7 @@ type Tab =
   | 'business'
   | 'automation'
   | 'chatlogs'
+  | 'trash'
   | 'account'
 type ReviewFilter = 'all' | 'pending' | 'approved'
 type MessageFilter = 'all' | 'unread' | 'read'
@@ -264,6 +265,141 @@ export function AdminDashboard({ session }: { session: Session }) {
     }
   }, [load])
 
+  // ----- Soft-delete / Trash helpers -----
+  type TrashTable =
+    | 'reviews'
+    | 'messages'
+    | 'chat_logs'
+    | 'appointments'
+    | 'clients'
+    | 'va_tasks'
+    | 'invoices'
+
+  const applyTableTrashAction = async (
+    table: TrashTable,
+    id: string,
+    mode: 'soft_delete' | 'restore' | 'permanent_delete',
+  ) => {
+    const deletedAt = mode === 'soft_delete' ? new Date().toISOString() : null
+    const mutateList = <T extends { id: string; deleted_at?: string | null }>(list: T[]): T[] =>
+      mode === 'permanent_delete'
+        ? list.filter((item) => item.id !== id)
+        : list.map((item) => (item.id === id ? { ...item, deleted_at: deletedAt } : item))
+
+    const saveCache = (key: string, next: unknown) => {
+      try {
+        window.localStorage.setItem(key, JSON.stringify(next))
+      } catch {}
+    }
+
+    if (table === 'reviews') {
+      setReviews((prev) => mutateList(prev))
+    } else if (table === 'messages') {
+      setMessages((prev) => mutateList(prev))
+    } else if (table === 'chat_logs') {
+      setChatLogs((prev) => {
+        const next = mutateList(prev)
+        saveCache('portfolio_chat_logs_v1', next.slice(0, 200))
+        return next
+      })
+    } else if (table === 'appointments') {
+      setAppointments((prev) => {
+        const next = mutateList(prev)
+        saveCache('portfolio_appointments_v1', next)
+        return next
+      })
+    } else if (table === 'clients') {
+      setClients((prev) => {
+        const next = mutateList(prev)
+        saveCache('portfolio_clients_v1', next)
+        return next
+      })
+    } else if (table === 'va_tasks') {
+      setVaTasks((prev) => {
+        const next = mutateList(prev)
+        saveCache('portfolio_tasks_v1', next)
+        return next
+      })
+    } else if (table === 'invoices') {
+      setInvoices((prev) => {
+        const next = mutateList(prev)
+        saveCache('portfolio_invoices_v1', next)
+        return next
+      })
+    }
+
+    if (!supabase || id.startsWith('local-')) return
+    try {
+      if (mode === 'permanent_delete') {
+        await supabase.from(table).delete().eq('id', id)
+      } else {
+        await supabase.from(table).update({ deleted_at: deletedAt }).eq('id', id)
+      }
+    } catch (err) {
+      console.warn(`Trash action (${mode}) on ${table} failed:`, err)
+    }
+  }
+
+  const emptyTrash = async () => {
+    const trashByTable: Record<TrashTable, string[]> = {
+      reviews: reviews.filter((r) => r.deleted_at).map((r) => r.id),
+      messages: messages.filter((m) => m.deleted_at).map((m) => m.id),
+      chat_logs: chatLogs.filter((c) => c.deleted_at).map((c) => c.id),
+      appointments: appointments.filter((a) => a.deleted_at).map((a) => a.id),
+      clients: clients.filter((c) => c.deleted_at).map((c) => c.id),
+      va_tasks: vaTasks.filter((t) => t.deleted_at).map((t) => t.id),
+      invoices: invoices.filter((i) => i.deleted_at).map((i) => i.id),
+    }
+
+    const saveCache = (key: string, next: unknown) => {
+      try {
+        window.localStorage.setItem(key, JSON.stringify(next))
+      } catch {}
+    }
+
+    setReviews((prev) => prev.filter((r) => !r.deleted_at))
+    setMessages((prev) => prev.filter((m) => !m.deleted_at))
+    setChatLogs((prev) => {
+      const next = prev.filter((c) => !c.deleted_at)
+      saveCache('portfolio_chat_logs_v1', next.slice(0, 200))
+      return next
+    })
+    setAppointments((prev) => {
+      const next = prev.filter((a) => !a.deleted_at)
+      saveCache('portfolio_appointments_v1', next)
+      return next
+    })
+    setClients((prev) => {
+      const next = prev.filter((c) => !c.deleted_at)
+      saveCache('portfolio_clients_v1', next)
+      return next
+    })
+    setVaTasks((prev) => {
+      const next = prev.filter((t) => !t.deleted_at)
+      saveCache('portfolio_tasks_v1', next)
+      return next
+    })
+    setInvoices((prev) => {
+      const next = prev.filter((i) => !i.deleted_at)
+      saveCache('portfolio_invoices_v1', next)
+      return next
+    })
+
+    if (!supabase) return
+    const client = supabase
+    await Promise.all(
+      (Object.keys(trashByTable) as TrashTable[]).map(async (table) => {
+        const remoteIds = trashByTable[table].filter((id) => !id.startsWith('local-'))
+        if (remoteIds.length === 0) return
+        try {
+          await client.from(table).delete().in('id', remoteIds)
+        } catch (err) {
+          console.warn(`Empty trash failed for ${table}:`, err)
+        }
+      }),
+    )
+  }
+
   // ----- Review actions -----
   const setApproved = async (id: string, approved: boolean) => {
     if (!supabase) return
@@ -272,10 +408,7 @@ export function AdminDashboard({ session }: { session: Session }) {
     if (error) load()
   }
   const deleteReview = async (id: string) => {
-    if (!supabase) return
-    setReviews((rs) => rs.filter((r) => r.id !== id))
-    const { error } = await supabase.from('reviews').delete().eq('id', id)
-    if (error) load()
+    await applyTableTrashAction('reviews', id, 'soft_delete')
   }
 
   // ----- Message actions -----
@@ -287,17 +420,14 @@ export function AdminDashboard({ session }: { session: Session }) {
   }
   const markAllRead = async () => {
     if (!supabase) return
-    const unreadIds = messages.filter((m) => !m.read).map((m) => m.id)
+    const unreadIds = activeMessages.filter((m) => !m.read).map((m) => m.id)
     if (unreadIds.length === 0) return
-    setMessages((ms) => ms.map((m) => ({ ...m, read: true })))
+    setMessages((ms) => ms.map((m) => (!m.deleted_at ? { ...m, read: true } : m)))
     const { error } = await supabase.from('messages').update({ read: true }).in('id', unreadIds)
     if (error) load()
   }
   const deleteMessage = async (id: string) => {
-    if (!supabase) return
-    setMessages((ms) => ms.filter((m) => m.id !== id))
-    const { error } = await supabase.from('messages').delete().eq('id', id)
-    if (error) load()
+    await applyTableTrashAction('messages', id, 'soft_delete')
   }
 
   // ----- Site content save -----
@@ -351,9 +481,50 @@ export function AdminDashboard({ session }: { session: Session }) {
     await supabase?.auth.signOut()
   }
 
-  const pendingReviews = reviews.filter((r) => !r.approved).length
-  const unreadMessages = messages.filter((m) => !m.read).length
-  const pendingAppointments = appointments.filter((a) => a.status === 'pending').length
+  const activeReviews = useMemo(() => reviews.filter((r) => !r.deleted_at), [reviews])
+  const activeMessages = useMemo(() => messages.filter((m) => !m.deleted_at), [messages])
+  const activeChatLogs = useMemo(() => chatLogs.filter((c) => !c.deleted_at), [chatLogs])
+  const activeAppointments = useMemo(() => appointments.filter((a) => !a.deleted_at), [appointments])
+  const activeClients = useMemo(() => clients.filter((c) => !c.deleted_at), [clients])
+  const activeTasks = useMemo(() => vaTasks.filter((t) => !t.deleted_at), [vaTasks])
+  const activeInvoices = useMemo(() => invoices.filter((i) => !i.deleted_at), [invoices])
+
+  const trashedItems = useMemo(() => {
+    const items: Array<{
+      table: 'reviews' | 'messages' | 'chat_logs' | 'appointments' | 'clients' | 'va_tasks' | 'invoices'
+      kindLabel: string
+      id: string
+      title: string
+      subtitle: string
+      deletedAt: string
+    }> = []
+    reviews.filter((r) => r.deleted_at).forEach((r) =>
+      items.push({ table: 'reviews', kindLabel: 'Review', id: r.id, title: `${r.name} (${r.rating}★)`, subtitle: r.comment, deletedAt: r.deleted_at! }),
+    )
+    messages.filter((m) => m.deleted_at).forEach((m) =>
+      items.push({ table: 'messages', kindLabel: 'Message', id: m.id, title: `${m.name} (${m.email})`, subtitle: m.message, deletedAt: m.deleted_at! }),
+    )
+    chatLogs.filter((c) => c.deleted_at).forEach((c) =>
+      items.push({ table: 'chat_logs', kindLabel: 'Chat Log', id: c.id, title: `Session ${c.session_id.slice(-8)}`, subtitle: c.visitor_message || c.bot_reply, deletedAt: c.deleted_at! }),
+    )
+    appointments.filter((a) => a.deleted_at).forEach((a) =>
+      items.push({ table: 'appointments', kindLabel: 'Booking', id: a.id, title: `${a.client_name} · ${a.preferred_date}`, subtitle: a.preferred_time, deletedAt: a.deleted_at! }),
+    )
+    clients.filter((c) => c.deleted_at).forEach((c) =>
+      items.push({ table: 'clients', kindLabel: 'Client', id: c.id, title: c.name, subtitle: c.company || c.email, deletedAt: c.deleted_at! }),
+    )
+    vaTasks.filter((t) => t.deleted_at).forEach((t) =>
+      items.push({ table: 'va_tasks', kindLabel: 'Task', id: t.id, title: t.title, subtitle: t.client_name || t.priority, deletedAt: t.deleted_at! }),
+    )
+    invoices.filter((i) => i.deleted_at).forEach((i) =>
+      items.push({ table: 'invoices', kindLabel: 'Invoice', id: i.id, title: `${i.invoice_number} — ${i.client_name}`, subtitle: `$${Number(i.amount).toLocaleString()}`, deletedAt: i.deleted_at! }),
+    )
+    return items.sort((a, b) => new Date(b.deletedAt).getTime() - new Date(a.deletedAt).getTime())
+  }, [reviews, messages, chatLogs, appointments, clients, vaTasks, invoices])
+
+  const pendingReviews = activeReviews.filter((r) => !r.approved).length
+  const unreadMessages = activeMessages.filter((m) => !m.read).length
+  const pendingAppointments = activeAppointments.filter((a) => a.status === 'pending').length
 
   const [notifOpen, setNotifOpen] = useState(false)
   const notifRef = useRef<HTMLDivElement | null>(null)
@@ -387,7 +558,7 @@ export function AdminDashboard({ session }: { session: Session }) {
       kind: 'message' | 'review' | 'appointment' | 'chat'
     }> = []
 
-    messages
+    activeMessages
       .filter((m) => !m.read)
       .forEach((m) =>
         list.push({
@@ -400,7 +571,7 @@ export function AdminDashboard({ session }: { session: Session }) {
         }),
       )
 
-    reviews
+    activeReviews
       .filter((r) => !r.approved)
       .forEach((r) =>
         list.push({
@@ -413,7 +584,7 @@ export function AdminDashboard({ session }: { session: Session }) {
         }),
       )
 
-    appointments
+    activeAppointments
       .filter((a) => a.status === 'pending')
       .forEach((a) =>
         list.push({
@@ -426,7 +597,7 @@ export function AdminDashboard({ session }: { session: Session }) {
         }),
       )
 
-    chatLogs
+    activeChatLogs
       .filter((c) => c.matched_rule !== 'admin_reply' && c.visitor_message)
       .slice(0, 10)
       .forEach((c) =>
@@ -445,7 +616,7 @@ export function AdminDashboard({ session }: { session: Session }) {
 
     list.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime())
     return list.slice(0, 20)
-  }, [messages, reviews, appointments, chatLogs])
+  }, [activeMessages, activeReviews, activeAppointments, activeChatLogs])
 
   const seenSet = useMemo(() => new Set(seenNotifIds), [seenNotifIds])
   const unreadNotifCount = useMemo(
@@ -461,11 +632,11 @@ export function AdminDashboard({ session }: { session: Session }) {
     } catch {}
   }
   const avgRating = useMemo(() => {
-    const approved = reviews.filter((r) => r.approved)
+    const approved = activeReviews.filter((r) => r.approved)
     if (approved.length === 0) return '—'
     const sum = approved.reduce((acc, r) => acc + r.rating, 0)
     return `${(sum / approved.length).toFixed(1)} ★`
-  }, [reviews])
+  }, [activeReviews])
 
   const selectTab = (next: Tab) => {
     setTab(next)
@@ -491,7 +662,9 @@ export function AdminDashboard({ session }: { session: Session }) {
                     ? 'Chat Automation'
                     : tab === 'chatlogs'
                       ? 'Chat Logs'
-                      : 'Account & Security'
+                      : tab === 'trash'
+                        ? 'Trash & Recovery'
+                        : 'Account & Security'
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between p-5">
@@ -555,7 +728,12 @@ export function AdminDashboard({ session }: { session: Session }) {
           <SidebarLink active={tab === 'chatlogs'} onClick={() => selectTab('chatlogs')}>
             <MessageSquare size={17} />
             <span className="flex-1 text-left">Chat Logs</span>
-            {chatLogs.length > 0 && <Badge>{chatLogs.length}</Badge>}
+            {activeChatLogs.length > 0 && <Badge>{activeChatLogs.length}</Badge>}
+          </SidebarLink>
+          <SidebarLink active={tab === 'trash'} onClick={() => selectTab('trash')}>
+            <Trash2 size={17} />
+            <span className="flex-1 text-left">Trash</span>
+            {trashedItems.length > 0 && <Badge>{trashedItems.length}</Badge>}
           </SidebarLink>
           <SidebarLink active={tab === 'account'} onClick={() => selectTab('account')}>
             <KeyRound size={17} />
@@ -740,9 +918,9 @@ export function AdminDashboard({ session }: { session: Session }) {
             </div>
           ) : tab === 'dashboard' ? (
             <DashboardPanel
-              reviews={reviews}
-              messages={messages}
-              chatLogs={chatLogs}
+              reviews={activeReviews}
+              messages={activeMessages}
+              chatLogs={activeChatLogs}
               pendingReviews={pendingReviews}
               unreadMessages={unreadMessages}
               avgRating={avgRating}
@@ -752,21 +930,21 @@ export function AdminDashboard({ session }: { session: Session }) {
             />
           ) : tab === 'reviews' ? (
             <ReviewsPanel
-              reviews={reviews}
+              reviews={activeReviews}
               onApprove={(id) => setApproved(id, true)}
               onHide={(id) => setApproved(id, false)}
               onDelete={deleteReview}
             />
           ) : tab === 'messages' ? (
             <MessagesPanel
-              messages={messages}
+              messages={activeMessages}
               onToggleRead={(id, read) => setRead(id, read)}
               onMarkAllRead={markAllRead}
               onDelete={deleteMessage}
             />
           ) : tab === 'appointments' ? (
             <AppointmentsPanel
-              appointments={appointments}
+              appointments={activeAppointments}
               availability={portfolioCMS.availability}
               onUpdateStatus={async (id, status) => {
                 const next = appointments.map((a) => (a.id === id ? { ...a, status } : a))
@@ -778,16 +956,7 @@ export function AdminDashboard({ session }: { session: Session }) {
                   await supabase.from('appointments').update({ status }).eq('id', id)
                 }
               }}
-              onDelete={async (id) => {
-                const next = appointments.filter((a) => a.id !== id)
-                setAppointments(next)
-                try {
-                  window.localStorage.setItem('portfolio_appointments_v1', JSON.stringify(next))
-                } catch {}
-                if (supabase && !id.startsWith('local-')) {
-                  await supabase.from('appointments').delete().eq('id', id)
-                }
-              }}
+              onDelete={(id) => applyTableTrashAction('appointments', id, 'soft_delete')}
               onSaveAvailability={async (avail: AvailabilitySettings) => {
                 await savePortfolioCMS({ ...portfolioCMS, availability: avail })
               }}
@@ -796,9 +965,9 @@ export function AdminDashboard({ session }: { session: Session }) {
             <PortfolioCmsPanel initial={portfolioCMS} onSave={savePortfolioCMS} />
           ) : tab === 'business' ? (
             <BusinessOpsPanel
-              clients={clients}
-              tasks={vaTasks}
-              invoices={invoices}
+              clients={activeClients}
+              tasks={activeTasks}
+              invoices={activeInvoices}
               onAddClient={async (c) => {
                 let row: ClientRow = {
                   ...c,
@@ -825,16 +994,7 @@ export function AdminDashboard({ session }: { session: Session }) {
                   await supabase.from('clients').update(patch).eq('id', id)
                 }
               }}
-              onDeleteClient={async (id) => {
-                const next = clients.filter((c) => c.id !== id)
-                setClients(next)
-                try {
-                  window.localStorage.setItem('portfolio_clients_v1', JSON.stringify(next))
-                } catch {}
-                if (supabase && !id.startsWith('local-')) {
-                  await supabase.from('clients').delete().eq('id', id)
-                }
-              }}
+              onDeleteClient={(id) => applyTableTrashAction('clients', id, 'soft_delete')}
               onAddTask={async (t) => {
                 let row: VaTaskRow = {
                   ...t,
@@ -861,16 +1021,7 @@ export function AdminDashboard({ session }: { session: Session }) {
                   await supabase.from('va_tasks').update({ completed }).eq('id', id)
                 }
               }}
-              onDeleteTask={async (id) => {
-                const next = vaTasks.filter((t) => t.id !== id)
-                setVaTasks(next)
-                try {
-                  window.localStorage.setItem('portfolio_tasks_v1', JSON.stringify(next))
-                } catch {}
-                if (supabase && !id.startsWith('local-')) {
-                  await supabase.from('va_tasks').delete().eq('id', id)
-                }
-              }}
+              onDeleteTask={(id) => applyTableTrashAction('va_tasks', id, 'soft_delete')}
               onAddInvoice={async (inv) => {
                 let row: InvoiceRow = {
                   ...inv,
@@ -897,16 +1048,7 @@ export function AdminDashboard({ session }: { session: Session }) {
                   await supabase.from('invoices').update({ status }).eq('id', id)
                 }
               }}
-              onDeleteInvoice={async (id) => {
-                const next = invoices.filter((i) => i.id !== id)
-                setInvoices(next)
-                try {
-                  window.localStorage.setItem('portfolio_invoices_v1', JSON.stringify(next))
-                } catch {}
-                if (supabase && !id.startsWith('local-')) {
-                  await supabase.from('invoices').delete().eq('id', id)
-                }
-              }}
+              onDeleteInvoice={(id) => applyTableTrashAction('invoices', id, 'soft_delete')}
             />
           ) : tab === 'content' ? (
             <SiteContentPanel initial={siteProfile} onSave={saveProfile} />
@@ -917,7 +1059,7 @@ export function AdminDashboard({ session }: { session: Session }) {
             />
           ) : tab === 'chatlogs' ? (
             <ChatLogsPanel
-              chatLogs={chatLogs}
+              chatLogs={activeChatLogs}
               supabaseError={chatLogsSupabaseError}
               onReply={async (sessionId, replyText) => {
                 const trimmed = replyText.trim().slice(0, 2000)
@@ -958,39 +1100,36 @@ export function AdminDashboard({ session }: { session: Session }) {
                   window.localStorage.setItem('portfolio_chat_logs_v1', JSON.stringify(list.slice(0, 200)))
                 } catch {}
               }}
-              onDelete={async (id) => {
-                if (supabase && !id.startsWith('local-')) {
-                  try {
-                    await supabase.from('chat_logs').delete().eq('id', id)
-                  } catch (err) {
-                    console.warn('Could not delete from Supabase:', err)
-                  }
-                }
-                setChatLogs((prev) => prev.filter((c) => c.id !== id))
-                try {
-                  const raw = window.localStorage.getItem('portfolio_chat_logs_v1')
-                  if (raw) {
-                    const list: ChatLogRow[] = JSON.parse(raw)
-                    window.localStorage.setItem(
-                      'portfolio_chat_logs_v1',
-                      JSON.stringify(list.filter((c) => c.id !== id)),
-                    )
-                  }
-                } catch {}
-              }}
+              onDelete={(id) => applyTableTrashAction('chat_logs', id, 'soft_delete')}
               onDeleteAll={async () => {
+                const deletedAt = new Date().toISOString()
+                setChatLogs((prev) => {
+                  const next = prev.map((c) => (c.deleted_at ? c : { ...c, deleted_at: deletedAt }))
+                  try {
+                    window.localStorage.setItem('portfolio_chat_logs_v1', JSON.stringify(next.slice(0, 200)))
+                  } catch {}
+                  return next
+                })
                 if (supabase) {
                   try {
-                    await supabase.from('chat_logs').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+                    await supabase
+                      .from('chat_logs')
+                      .update({ deleted_at: deletedAt })
+                      .is('deleted_at', null)
                   } catch (err) {
-                    console.warn('Could not clear Supabase chat_logs:', err)
+                    console.warn('Could not soft-delete Supabase chat_logs:', err)
                   }
                 }
-                setChatLogs([])
-                try {
-                  window.localStorage.removeItem('portfolio_chat_logs_v1')
-                } catch {}
               }}
+            />
+          ) : tab === 'trash' ? (
+            <TrashPanel
+              items={trashedItems}
+              onRestore={(table, id) => applyTableTrashAction(table, id, 'restore')}
+              onPermanentDelete={(table, id) =>
+                applyTableTrashAction(table, id, 'permanent_delete')
+              }
+              onEmptyTrash={emptyTrash}
             />
           ) : (
             <AccountPanel email={session.user.email ?? ''} />
@@ -2672,6 +2811,169 @@ function AccountPanel({ email }: { email: string }) {
         </button>
       </div>
     </form>
+  )
+}
+
+// ----- Trash / Recovery panel -----
+type TrashTableName =
+  | 'reviews'
+  | 'messages'
+  | 'chat_logs'
+  | 'appointments'
+  | 'clients'
+  | 'va_tasks'
+  | 'invoices'
+
+interface TrashedItem {
+  table: TrashTableName
+  kindLabel: string
+  id: string
+  title: string
+  subtitle: string
+  deletedAt: string
+}
+
+function TrashPanel({
+  items,
+  onRestore,
+  onPermanentDelete,
+  onEmptyTrash,
+}: {
+  items: TrashedItem[]
+  onRestore: (table: TrashTableName, id: string) => void
+  onPermanentDelete: (table: TrashTableName, id: string) => void
+  onEmptyTrash: () => void
+}) {
+  const [filterKind, setFilterKind] = useState<string>('all')
+  const [query, setQuery] = useState('')
+
+  const kinds = useMemo(() => {
+    const unique = Array.from(new Set(items.map((i) => i.kindLabel)))
+    return ['all', ...unique]
+  }, [items])
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return items.filter((item) => {
+      if (filterKind !== 'all' && item.kindLabel !== filterKind) return false
+      if (!q) return true
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.subtitle.toLowerCase().includes(q) ||
+        item.kindLabel.toLowerCase().includes(q)
+      )
+    })
+  }, [items, filterKind, query])
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-5">
+        <div>
+          <h3 className="font-display text-lg font-bold text-ink">
+            Trash &amp; Recovery ({items.length})
+          </h3>
+          <p className="mt-0.5 text-xs text-ink-dim">
+            Deleted items are kept safely here instead of being erased from the database. Restore them anytime or delete permanently.
+          </p>
+        </div>
+        {items.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              if (
+                window.confirm(
+                  `Permanently delete all ${items.length} item(s) in Trash? This cannot be undone.`,
+                )
+              ) {
+                onEmptyTrash()
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full border border-red-300 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100"
+          >
+            <Trash2 size={14} /> Empty Trash
+          </button>
+        )}
+      </div>
+
+      {items.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2">
+            {kinds.map((k) => (
+              <FilterPill
+                key={k}
+                active={filterKind === k}
+                onClick={() => setFilterKind(k)}
+              >
+                {k === 'all' ? `All (${items.length})` : k}
+              </FilterPill>
+            ))}
+          </div>
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            placeholder="Search trashed items..."
+          />
+        </div>
+      )}
+
+      {filtered.length === 0 ? (
+        <Empty
+          label={
+            items.length === 0
+              ? 'Trash is empty. Deleted items will appear here for recovery.'
+              : 'No trashed items match your filter.'
+          }
+        />
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((item) => (
+            <div
+              key={`${item.table}-${item.id}`}
+              className="flex flex-col justify-between gap-3 rounded-2xl border border-line bg-surface p-4 sm:flex-row sm:items-center"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-bg px-2.5 py-0.5 text-[11px] font-semibold text-ink-dim border border-line">
+                    {item.kindLabel}
+                  </span>
+                  <p className="truncate text-sm font-semibold text-ink">{item.title}</p>
+                </div>
+                {item.subtitle && (
+                  <p className="mt-1 line-clamp-2 text-xs text-ink-dim">{item.subtitle}</p>
+                )}
+                <p className="mt-1.5 text-[11px] text-ink-dim/70">
+                  Deleted {formatDate(item.deletedAt)}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onRestore(item.table, item.id)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-bg px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors hover:border-brand hover:text-brand"
+                >
+                  <RotateCcw size={13} /> Restore
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `Permanently delete "${item.title}"? This cannot be undone.`,
+                      )
+                    ) {
+                      onPermanentDelete(item.table, item.id)
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-xs font-semibold text-red-600 transition-colors hover:border-red-400 hover:bg-red-50"
+                >
+                  <Trash2 size={13} /> Delete forever
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 

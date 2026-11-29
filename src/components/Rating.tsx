@@ -68,7 +68,9 @@ export function Rating() {
         .eq('approved', true)
         .order('created_at', { ascending: false })
         .then(({ data }) => {
-          if (active && data) setReviews(data.map(rowToReview))
+          if (active && data) {
+            setReviews(data.filter((r) => !r.deleted_at).map(rowToReview))
+          }
         })
     } else {
       const raw = localStorage.getItem(STORAGE_KEY)

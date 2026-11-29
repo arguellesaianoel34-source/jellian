@@ -275,6 +275,28 @@ create policy "invoices admin all"
   to authenticated
   using (true) with check (true);
 
+-- ---------- Soft Delete (Trash / Recycle Bin) Support ----------
+alter table public.reviews      add column if not exists deleted_at timestamptz default null;
+alter table public.messages     add column if not exists deleted_at timestamptz default null;
+alter table public.chat_logs    add column if not exists deleted_at timestamptz default null;
+alter table public.appointments add column if not exists deleted_at timestamptz default null;
+alter table public.clients      add column if not exists deleted_at timestamptz default null;
+alter table public.va_tasks     add column if not exists deleted_at timestamptz default null;
+alter table public.invoices     add column if not exists deleted_at timestamptz default null;
+
+drop policy if exists "reviews public read approved" on public.reviews;
+create policy "reviews public read approved"
+  on public.reviews for select
+  using (approved = true and deleted_at is null);
+
+drop policy if exists "chat_logs admin update" on public.chat_logs;
+create policy "chat_logs admin update"
+  on public.chat_logs for update
+  to authenticated
+  using (true) with check (true);
+
+notify pgrst, 'reload schema';
+
 -- ============================================================================
 --  Optional: seed a few approved reviews so the section isn't empty
 -- ============================================================================
