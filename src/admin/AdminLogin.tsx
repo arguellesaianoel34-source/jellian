@@ -1,9 +1,12 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { motion } from 'framer-motion'
 import { Lock } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { profile } from '../data/content'
+
+const MAX_FAILED_ATTEMPTS = 5
+const LOCKOUT_SECONDS = 30
 
 /** Email/password sign-in for the portfolio owner. */
 export function AdminLogin() {
@@ -11,10 +14,29 @@ export function AdminLogin() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [failedAttempts, setFailedAttempts] = useState(0)
+  const [lockoutRemaining, setLockoutRemaining] = useState(0)
+
+  useEffect(() => {
+    if (lockoutRemaining <= 0) return
+    const timer = window.setTimeout(() => {
+      setLockoutRemaining((prev) => {
+        if (prev <= 1) {
+          setFailedAttempts(0)
+          setError('')
+          return 0
+        }
+        return prev - 1
+      })
+    }, 1000)
+    return () => window.clearTimeout(timer)
+  }, [lockoutRemaining])
+
+  const isLockedOut = lockoutRemaining > 0
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (!supabase) return
+    if (!supabase || isLockedOut) return
     setError('')
     setSubmitting(true)
     const { error: authError } = await supabase.auth.signInWithPassword({
@@ -23,7 +45,20 @@ export function AdminLogin() {
     })
     setSubmitting(false)
     if (authError) {
-      setError('Invalid email or password.')
+      const nextAttempts = failedAttempts + 1
+      setFailedAttempts(nextAttempts)
+      if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
+        setLockoutRemaining(LOCKOUT_SECONDS)
+        setError(`Too many failed attempts. Try again in ${LOCKOUT_SECONDS}s.`)
+      } else {
+        const remaining = MAX_FAILED_ATTEMPTS - nextAttempts
+        setError(
+          `Invalid email or password. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`,
+        )
+      }
+    } else {
+      setFailedAttempts(0)
+      setLockoutRemaining(0)
     }
     // On success the auth listener in useAuth swaps in the dashboard.
   }
@@ -79,14 +114,24 @@ export function AdminLogin() {
             />
           </div>
 
-          {error && <p className="text-sm text-red-500">{error}</p>}
+          {error && (
+            <p className="text-sm text-red-500" role="alert">
+              {isLockedOut
+                ? `Too many failed attempts. Try again in ${lockoutRemaining}s.`
+                : error}
+            </p>
+          )}
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || isLockedOut}
             className="mt-2 rounded-full bg-brand py-3.5 font-semibold text-white transition-colors hover:bg-brand-2 disabled:opacity-60"
           >
-            {submitting ? 'Signing in…' : 'Sign In'}
+            {isLockedOut
+              ? `Locked (${lockoutRemaining}s)`
+              : submitting
+                ? 'Signing in…'
+                : 'Sign In'}
           </button>
         </form>
 

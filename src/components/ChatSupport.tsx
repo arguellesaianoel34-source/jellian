@@ -499,6 +499,9 @@ export function ChatSupport() {
                 <Send size={15} />
               </button>
             </form>
+            <p className="border-t border-line/60 bg-bg/60 px-3 py-1.5 text-center text-[10px] text-ink-dim">
+              Chats may log your IP and device info to help us respond.
+            </p>
           </motion.section>
         )}
       </AnimatePresence>
