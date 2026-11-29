@@ -697,6 +697,9 @@ function MessagesPanel({
 }) {
   const [filter, setFilter] = useState<MessageFilter>('all')
   const [query, setQuery] = useState('')
+  const [replyingTo, setReplyingTo] = useState<string | null>(null)
+  const [replyText, setReplyText] = useState('')
+  const [replySent, setReplySent] = useState<string | null>(null)
 
   const unreadCount = messages.filter((m) => !m.read).length
   const filtered = useMemo(() => {
@@ -712,6 +715,30 @@ function MessagesPanel({
       )
     })
   }, [messages, filter, query])
+
+  const openReply = (id: string) => {
+    setReplyingTo(id)
+    setReplyText('')
+    setReplySent(null)
+  }
+
+  const closeReply = () => {
+    setReplyingTo(null)
+    setReplyText('')
+  }
+
+  const sendReply = (m: MessageRow) => {
+    if (!replyText.trim()) return
+    const subject = encodeURIComponent(`Re: your message to ${profile.name}`)
+    const body = encodeURIComponent(
+      `Hi ${m.name},\n\n${replyText.trim()}\n\n---\nBest regards,\n${profile.name}\n\n` +
+      `--- Original message ---\n${m.message}`
+    )
+    window.open(`mailto:${m.email}?subject=${subject}&body=${body}`, '_blank')
+    setReplySent(m.id)
+    setReplyingTo(null)
+    setReplyText('')
+  }
 
   if (messages.length === 0) return <Empty label="No messages yet." />
 
@@ -749,24 +776,28 @@ function MessagesPanel({
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, x: -12 }}
-                className={`rounded-2xl border p-5 ${
+                className={`rounded-2xl border transition-colors ${
                   m.read ? 'border-line bg-surface' : 'border-brand/30 bg-surface'
                 }`}
               >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="mb-1 flex items-center gap-2">
+                {/* Message body */}
+                <div className="flex flex-wrap items-start justify-between gap-3 p-5">
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1 flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-ink">{m.name}</span>
                       {!m.read && (
                         <span className="rounded-full bg-brand/10 px-2 py-0.5 text-xs font-medium text-brand">
                           New
                         </span>
                       )}
+                      {replySent === m.id && (
+                        <span className="flex items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
+                          <Check size={11} /> Reply sent
+                        </span>
+                      )}
                     </div>
                     <a
-                      href={`mailto:${m.email}?subject=${encodeURIComponent(
-                        `Re: your message to ${profile.name}`,
-                      )}`}
+                      href={`mailto:${m.email}`}
                       className="text-sm text-brand transition-colors hover:underline"
                     >
                       {m.email}
@@ -774,17 +805,22 @@ function MessagesPanel({
                     <p className="mt-2 whitespace-pre-wrap text-sm text-ink-dim">{m.message}</p>
                     <p className="mt-1 text-xs text-ink-dim/70">{formatDate(m.created_at)}</p>
                   </div>
+
+                  {/* Action buttons */}
                   <div className="flex shrink-0 gap-2">
-                    <a
-                      href={`mailto:${m.email}?subject=${encodeURIComponent(
-                        `Re: your message to ${profile.name}`,
-                      )}`}
-                      title="Reply via email"
-                      aria-label="Reply via email"
-                      className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-ink-dim transition-colors hover:border-brand hover:text-brand"
+                    <button
+                      type="button"
+                      title="Reply"
+                      aria-label="Reply to this message"
+                      onClick={() => replyingTo === m.id ? closeReply() : openReply(m.id)}
+                      className={`flex h-9 w-9 items-center justify-center rounded-full border transition-colors ${
+                        replyingTo === m.id
+                          ? 'border-brand bg-brand text-white'
+                          : 'border-line text-ink-dim hover:border-brand hover:text-brand'
+                      }`}
                     >
                       <Reply size={16} />
-                    </a>
+                    </button>
                     <IconAction
                       title={m.read ? 'Mark unread' : 'Mark read'}
                       onClick={() => onToggleRead(m.id, !m.read)}
@@ -796,6 +832,64 @@ function MessagesPanel({
                     </IconAction>
                   </div>
                 </div>
+
+                {/* Inline reply composer */}
+                <AnimatePresence>
+                  {replyingTo === m.id && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.2 }}
+                      className="overflow-hidden"
+                    >
+                      <div className="border-t border-line bg-bg/60 px-5 py-4">
+                        {/* Quoted original */}
+                        <div className="mb-3 rounded-xl border-l-4 border-brand/30 bg-surface px-4 py-3">
+                          <p className="mb-1 text-xs font-semibold text-ink-dim">
+                            Replying to {m.name} &lt;{m.email}&gt;
+                          </p>
+                          <p className="line-clamp-3 text-xs text-ink-dim/70 italic">
+                            {m.message}
+                          </p>
+                        </div>
+
+                        {/* Reply textarea */}
+                        <textarea
+                          rows={4}
+                          autoFocus
+                          value={replyText}
+                          onChange={(e) => setReplyText(e.target.value)}
+                          placeholder={`Hi ${m.name},\n\nType your reply here…`}
+                          className="w-full resize-none rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none transition-all focus:border-brand focus:ring-2 focus:ring-brand/15"
+                        />
+
+                        <div className="mt-3 flex items-center justify-between gap-3">
+                          <p className="text-xs text-ink-dim">
+                            Opens your email client with this reply pre-filled.
+                          </p>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={closeReply}
+                              className="rounded-full border border-line px-4 py-2 text-xs font-semibold text-ink-dim transition-colors hover:border-brand hover:text-ink"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => sendReply(m)}
+                              disabled={!replyText.trim()}
+                              className="flex items-center gap-1.5 rounded-full bg-brand px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-brand-2 disabled:opacity-50"
+                            >
+                              <Reply size={13} /> Send Reply
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </motion.article>
             ))}
           </AnimatePresence>
