@@ -9,20 +9,24 @@ import {
   EyeOff,
   FileEdit,
   GitBranch,
+  Globe,
   Inbox,
   KeyRound,
   LayoutDashboard,
   LogOut,
   Mail,
   MailOpen,
+  MapPin,
   Menu,
   MessageSquare,
+  Monitor,
   Plus,
   RefreshCw,
   Reply,
   RotateCcw,
   Save,
   Search,
+  Smartphone,
   Star,
   Trash2,
   X,
@@ -51,6 +55,16 @@ interface ChatLogRow {
   bot_reply: string
   matched_rule: string | null
   created_at: string
+  // Visitor device & location
+  ip_address: string | null
+  city: string | null
+  region: string | null
+  country: string | null
+  timezone: string | null
+  device_type: string | null
+  browser: string | null
+  os: string | null
+  screen_size: string | null
 }
 
 function formatDate(iso: string): string {
@@ -1343,69 +1357,115 @@ function ChatLogsPanel({
         <div className="flex flex-col gap-4">
           <p className="text-xs text-ink-dim">{totalFiltered} message{totalFiltered !== 1 ? 's' : ''} in {grouped.size} session{grouped.size !== 1 ? 's' : ''}</p>
           <AnimatePresence initial={false}>
-            {Array.from(grouped.entries()).map(([sessionId, logs]) => (
-              <motion.section
-                key={sessionId}
-                layout
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, x: -12 }}
-                className="rounded-2xl border border-line bg-surface overflow-hidden"
-              >
-                {/* Session header */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-bg/50 px-5 py-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-md bg-brand/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-brand">
-                      {sessionId.slice(-8)}
-                    </span>
-                    <span className="text-xs text-ink-dim">
-                      {logs.length} message{logs.length !== 1 ? 's' : ''}
-                    </span>
-                    <span className="text-xs text-ink-dim/60">
-                      {formatDate(logs[logs.length - 1].created_at)}
-                    </span>
-                  </div>
-                </div>
+            {Array.from(grouped.entries()).map(([sessionId, logs]) => {
+              const first = logs[0]
+              const locationStr = [first.city, first.region, first.country].filter(Boolean).join(', ')
+              const deviceIcon =
+                first.device_type === 'Mobile' ? <Smartphone size={12} /> :
+                first.device_type === 'Tablet' ? <Monitor size={12} /> :
+                <Monitor size={12} />
 
-                {/* Messages in this session */}
-                <div className="divide-y divide-line">
-                  {logs.map((log) => (
-                    <div key={log.id} className="px-5 py-4">
-                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {log.matched_rule && (
-                            <span className="rounded-full bg-brand/10 px-2.5 py-0.5 text-[11px] font-semibold text-brand">
-                              {log.matched_rule}
-                            </span>
-                          )}
-                          <span className="text-[11px] text-ink-dim">{formatDate(log.created_at)}</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onDelete(log.id)}
-                          aria-label="Delete this log"
-                          className="text-ink-dim/50 transition-colors hover:text-red-500"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+              return (
+                <motion.section
+                  key={sessionId}
+                  layout
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, x: -12 }}
+                  className="rounded-2xl border border-line bg-surface overflow-hidden"
+                >
+                  {/* Session header */}
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line bg-bg/50 px-5 py-3">
+                    <div className="flex flex-col gap-1.5 min-w-0">
+                      {/* Row 1: session ID + count + time */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-md bg-brand/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-brand">
+                          {sessionId.slice(-10)}
+                        </span>
+                        <span className="text-xs text-ink-dim">
+                          {logs.length} message{logs.length !== 1 ? 's' : ''}
+                        </span>
+                        <span className="text-xs text-ink-dim/60">
+                          {formatDate(logs[logs.length - 1].created_at)}
+                        </span>
                       </div>
-                      {/* Visitor bubble */}
-                      <div className="mb-2 flex justify-end">
-                        <p className="max-w-[80%] rounded-2xl rounded-br-sm bg-brand px-4 py-2.5 text-sm text-white">
-                          {log.visitor_message}
-                        </p>
+
+                      {/* Row 2: IP + location */}
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-dim">
+                        {first.ip_address && (
+                          <span className="flex items-center gap-1">
+                            <Globe size={11} className="text-brand/60" />
+                            {first.ip_address}
+                          </span>
+                        )}
+                        {locationStr && (
+                          <span className="flex items-center gap-1">
+                            <MapPin size={11} className="text-brand/60" />
+                            {locationStr}
+                          </span>
+                        )}
+                        {first.timezone && (
+                          <span className="text-ink-dim/50">{first.timezone}</span>
+                        )}
                       </div>
-                      {/* Bot reply bubble */}
-                      <div className="flex justify-start">
-                        <p className="max-w-[80%] whitespace-pre-line rounded-2xl rounded-bl-sm bg-bg px-4 py-2.5 text-sm text-ink-dim">
-                          {log.bot_reply}
-                        </p>
+
+                      {/* Row 3: device + browser + OS + screen */}
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-dim">
+                        {first.device_type && (
+                          <span className="flex items-center gap-1">
+                            {deviceIcon}
+                            {first.device_type}
+                          </span>
+                        )}
+                        {first.browser && <span>{first.browser}</span>}
+                        {first.os && <span>{first.os}</span>}
+                        {first.screen_size && (
+                          <span className="text-ink-dim/50">{first.screen_size}</span>
+                        )}
                       </div>
                     </div>
-                  ))}
-                </div>
-              </motion.section>
-            ))}
+                  </div>
+
+                  {/* Messages in this session */}
+                  <div className="divide-y divide-line">
+                    {logs.map((log) => (
+                      <div key={log.id} className="px-5 py-4">
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {log.matched_rule && (
+                              <span className="rounded-full bg-brand/10 px-2.5 py-0.5 text-[11px] font-semibold text-brand">
+                                {log.matched_rule}
+                              </span>
+                            )}
+                            <span className="text-[11px] text-ink-dim">{formatDate(log.created_at)}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onDelete(log.id)}
+                            aria-label="Delete this log"
+                            className="text-ink-dim/50 transition-colors hover:text-red-500"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                        {/* Visitor bubble */}
+                        <div className="mb-2 flex justify-end">
+                          <p className="max-w-[80%] rounded-2xl rounded-br-sm bg-brand px-4 py-2.5 text-sm text-white">
+                            {log.visitor_message}
+                          </p>
+                        </div>
+                        {/* Bot reply bubble */}
+                        <div className="flex justify-start">
+                          <p className="max-w-[80%] whitespace-pre-line rounded-2xl rounded-bl-sm bg-bg px-4 py-2.5 text-sm text-ink-dim">
+                            {log.bot_reply}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </motion.section>
+              )
+            })}
           </AnimatePresence>
         </div>
       )}

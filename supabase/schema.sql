@@ -46,6 +46,16 @@ create table if not exists public.chat_logs (
   visitor_message text not null check (char_length(visitor_message) <= 500),
   bot_reply       text not null check (char_length(bot_reply) <= 2000),
   matched_rule    text,
+  -- Visitor device & location info
+  ip_address      text,
+  city            text,
+  region          text,
+  country         text,
+  timezone        text,
+  device_type     text,   -- 'Mobile' | 'Tablet' | 'Desktop'
+  browser         text,
+  os              text,
+  screen_size     text,
   created_at      timestamptz not null default now()
 );
 

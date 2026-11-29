@@ -11,6 +11,79 @@ interface ChatMessage {
   text: string
 }
 
+// ----- Visitor fingerprint -----
+interface VisitorInfo {
+  ip_address: string | null
+  city: string | null
+  region: string | null
+  country: string | null
+  timezone: string | null
+  device_type: string
+  browser: string
+  os: string
+  screen_size: string
+}
+
+function detectBrowser(ua: string): string {
+  if (/Edg\//i.test(ua)) return 'Edge'
+  if (/OPR\//i.test(ua) || /Opera/i.test(ua)) return 'Opera'
+  if (/Chrome\//i.test(ua) && !/Chromium/i.test(ua)) return 'Chrome'
+  if (/Firefox\//i.test(ua)) return 'Firefox'
+  if (/Safari\//i.test(ua)) return 'Safari'
+  if (/MSIE|Trident/i.test(ua)) return 'IE'
+  return 'Unknown'
+}
+
+function detectOS(ua: string): string {
+  if (/Windows NT 10/i.test(ua)) return 'Windows 10/11'
+  if (/Windows NT/i.test(ua)) return 'Windows'
+  if (/Mac OS X/i.test(ua)) return 'macOS'
+  if (/Android/i.test(ua)) return 'Android'
+  if (/iPhone|iPad/i.test(ua)) return 'iOS'
+  if (/Linux/i.test(ua)) return 'Linux'
+  return 'Unknown'
+}
+
+function detectDevice(ua: string): string {
+  if (/Mobi|Android.*Mobile|iPhone/i.test(ua)) return 'Mobile'
+  if (/iPad|Android(?!.*Mobile)/i.test(ua)) return 'Tablet'
+  return 'Desktop'
+}
+
+async function collectVisitorInfo(): Promise<VisitorInfo> {
+  const ua = navigator.userAgent
+  const base: VisitorInfo = {
+    ip_address: null,
+    city: null,
+    region: null,
+    country: null,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    device_type: detectDevice(ua),
+    browser: detectBrowser(ua),
+    os: detectOS(ua),
+    screen_size: `${window.screen.width}x${window.screen.height}`,
+  }
+  try {
+    const res = await fetch('https://ipapi.co/json/', { signal: AbortSignal.timeout(4000) })
+    if (res.ok) {
+      const data = await res.json() as {
+        ip?: string; city?: string; region?: string; country_name?: string; timezone?: string
+      }
+      return {
+        ...base,
+        ip_address: data.ip ?? null,
+        city: data.city ?? null,
+        region: data.region ?? null,
+        country: data.country_name ?? null,
+        timezone: data.timezone ?? base.timezone,
+      }
+    }
+  } catch {
+    // network blocked or timed out — fall back to local info only
+  }
+  return base
+}
+
 const CHAT_STORAGE_KEY = 'portfolio_chat_history_v1'
 const CHAT_SESSION_KEY = 'portfolio_chat_session_v1'
 
@@ -79,6 +152,14 @@ export function ChatSupport() {
     loadStoredMessages(chatConfig.greetingMessage),
   )
   const sessionIdRef = useRef<string>(getOrCreateSessionId())
+  const visitorInfoRef = useRef<VisitorInfo | null>(null)
+
+  // Collect visitor info once when the chat is first opened
+  useEffect(() => {
+    if (open && !visitorInfoRef.current) {
+      collectVisitorInfo().then((info) => { visitorInfoRef.current = info })
+    }
+  }, [open])
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -156,6 +237,7 @@ export function ChatSupport() {
             visitor_message: trimmed.slice(0, 500),
             bot_reply: reply.text.slice(0, 2000),
             matched_rule: reply.matchedRule ?? null,
+            ...(visitorInfoRef.current ?? {}),
           })
           .then(() => undefined, () => undefined)
       }
