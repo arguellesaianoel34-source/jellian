@@ -40,7 +40,7 @@ import {
 } from '../lib/useSiteContent'
 import { profile } from '../data/content'
 
-type Tab = 'dashboard' | 'reviews' | 'messages' | 'content' | 'automation' | 'account'
+type Tab = 'dashboard' | 'reviews' | 'messages' | 'content' | 'automation' | 'chatlogs' | 'account'
 type ReviewFilter = 'all' | 'pending' | 'approved'
 type MessageFilter = 'all' | 'unread' | 'read'
 
@@ -86,7 +86,7 @@ export function AdminDashboard({ session }: { session: Session }) {
         .from('chat_logs')
         .select('*')
         .order('created_at', { ascending: false })
-        .limit(30),
+        .limit(100),
     ])
     if (rv.data) setReviews(rv.data)
     if (ms.data) setMessages(ms.data)
@@ -209,7 +209,9 @@ export function AdminDashboard({ session }: { session: Session }) {
             ? 'Site Content'
             : tab === 'automation'
               ? 'Chat Automation'
-              : 'Account & Security'
+              : tab === 'chatlogs'
+                ? 'Chat Logs'
+                : 'Account & Security'
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between p-5">
@@ -256,6 +258,11 @@ export function AdminDashboard({ session }: { session: Session }) {
           <SidebarLink active={tab === 'automation'} onClick={() => selectTab('automation')}>
             <Bot size={17} />
             <span className="flex-1 text-left">Automation</span>
+          </SidebarLink>
+          <SidebarLink active={tab === 'chatlogs'} onClick={() => selectTab('chatlogs')}>
+            <MessageSquare size={17} />
+            <span className="flex-1 text-left">Chat Logs</span>
+            {chatLogs.length > 0 && <Badge>{chatLogs.length}</Badge>}
           </SidebarLink>
           <SidebarLink active={tab === 'account'} onClick={() => selectTab('account')}>
             <KeyRound size={17} />
@@ -388,11 +395,19 @@ export function AdminDashboard({ session }: { session: Session }) {
             <AutomationPanel
               initial={chatAutomation}
               onSave={saveChatAutomation}
+            />
+          ) : tab === 'chatlogs' ? (
+            <ChatLogsPanel
               chatLogs={chatLogs}
-              onDeleteChatLog={async (id) => {
+              onDelete={async (id) => {
                 if (!supabase) return
                 await supabase.from('chat_logs').delete().eq('id', id)
                 setChatLogs((prev) => prev.filter((c) => c.id !== id))
+              }}
+              onDeleteAll={async () => {
+                if (!supabase) return
+                await supabase.from('chat_logs').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+                setChatLogs([])
               }}
             />
           ) : (
@@ -927,13 +942,9 @@ function SiteContentPanel({
 function AutomationPanel({
   initial,
   onSave,
-  chatLogs,
-  onDeleteChatLog,
 }: {
   initial: EditableChatAutomation
   onSave: (next: EditableChatAutomation) => Promise<boolean>
-  chatLogs: ChatLogRow[]
-  onDeleteChatLog: (id: string) => Promise<void>
 }) {
   const [form, setForm] = useState<EditableChatAutomation>(initial)
   const [saving, setSaving] = useState(false)
@@ -1220,64 +1231,185 @@ function AutomationPanel({
           )}
         </div>
       </div>
+    </form>
+  )
+}
 
-      {/* Stored client chat conversation logs */}
-      <div className="rounded-2xl border border-line bg-surface p-6">
-        <div className="mb-4 flex items-center justify-between gap-3">
+// ----- Dedicated chat logs panel -----
+function ChatLogsPanel({
+  chatLogs,
+  onDelete,
+  onDeleteAll,
+}: {
+  chatLogs: ChatLogRow[]
+  onDelete: (id: string) => Promise<void>
+  onDeleteAll: () => Promise<void>
+}) {
+  const [query, setQuery] = useState('')
+  const [ruleFilter, setRuleFilter] = useState('all')
+  const [confirmClear, setConfirmClear] = useState(false)
+
+  // Unique matched rules for the filter pills
+  const uniqueRules = useMemo(() => {
+    const rules = new Set<string>()
+    chatLogs.forEach((l) => { if (l.matched_rule) rules.add(l.matched_rule) })
+    return Array.from(rules)
+  }, [chatLogs])
+
+  // Group by session_id
+  const grouped = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const filtered = chatLogs.filter((l) => {
+      if (ruleFilter !== 'all' && l.matched_rule !== ruleFilter) return false
+      if (!q) return true
+      return (
+        l.visitor_message.toLowerCase().includes(q) ||
+        (l.bot_reply ?? '').toLowerCase().includes(q) ||
+        l.session_id.toLowerCase().includes(q)
+      )
+    })
+    const map = new Map<string, ChatLogRow[]>()
+    filtered.forEach((l) => {
+      const existing = map.get(l.session_id) ?? []
+      map.set(l.session_id, [...existing, l])
+    })
+    return map
+  }, [chatLogs, query, ruleFilter])
+
+  const totalFiltered = Array.from(grouped.values()).reduce((a, v) => a + v.length, 0)
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Header toolbar */}
+      <div className="rounded-2xl border border-line bg-surface p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-display text-lg text-ink">Recent Client Chat Logs</h3>
-            <p className="text-xs text-ink-dim">
-              Automatically saved visitor questions &amp; bot replies (requires the{' '}
-              <code>chat_logs</code> table in Supabase).
+            <h2 className="font-display text-xl text-ink">Visitor Chat Conversations</h2>
+            <p className="text-sm text-ink-dim">
+              {chatLogs.length} message{chatLogs.length !== 1 ? 's' : ''} logged — grouped by session
             </p>
           </div>
-          <span className="rounded-full bg-bg px-3 py-1 text-xs font-semibold text-ink-dim">
-            {chatLogs.length} logged
-          </span>
+          {chatLogs.length > 0 && (
+            confirmClear ? (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-ink-dim">Are you sure?</span>
+                <button
+                  type="button"
+                  onClick={async () => { await onDeleteAll(); setConfirmClear(false) }}
+                  className="rounded-full bg-red-500 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-600"
+                >
+                  Yes, clear all
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(false)}
+                  className="rounded-full border border-line px-3.5 py-2 text-xs font-semibold text-ink-dim transition-colors hover:border-brand hover:text-ink"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClear(true)}
+                className="flex items-center gap-1.5 rounded-full border border-line px-3.5 py-2 text-xs font-semibold text-ink-dim transition-colors hover:border-red-400 hover:text-red-500"
+              >
+                <Trash2 size={13} /> Clear all logs
+              </button>
+            )
+          )}
         </div>
 
-        {chatLogs.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-line bg-bg/50 p-4 text-xs text-ink-dim">
-            No chat conversations logged yet.
-          </p>
-        ) : (
-          <div className="space-y-3">
-            {chatLogs.map((log) => (
-              <div
-                key={log.id}
-                className="rounded-xl border border-line bg-bg/40 p-4 text-xs"
-              >
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-ink-dim">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[11px]">{log.session_id}</span>
-                    {log.matched_rule && (
-                      <span className="rounded-full bg-brand/10 px-2 py-0.5 text-[10px] font-semibold text-brand">
-                        Rule: {log.matched_rule}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span>{formatDate(log.created_at)}</span>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteChatLog(log.id)}
-                      aria-label="Delete chat log"
-                      className="text-ink-dim transition-colors hover:text-red-500"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-                <p className="font-semibold text-ink">Visitor: {log.visitor_message}</p>
-                <p className="mt-1 whitespace-pre-line text-ink-dim">
-                  Reply: {log.bot_reply}
-                </p>
-              </div>
+        {/* Filters */}
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchInput value={query} onChange={setQuery} placeholder="Search messages…" />
+          <div className="flex flex-wrap gap-1.5">
+            <FilterPill active={ruleFilter === 'all'} onClick={() => setRuleFilter('all')}>All</FilterPill>
+            {uniqueRules.map((r) => (
+              <FilterPill key={r} active={ruleFilter === r} onClick={() => setRuleFilter(r)}>
+                {r}
+              </FilterPill>
             ))}
           </div>
-        )}
+        </div>
       </div>
-    </form>
+
+      {/* Log groups */}
+      {chatLogs.length === 0 ? (
+        <Empty label="No chat conversations logged yet." />
+      ) : grouped.size === 0 ? (
+        <Empty label="No matching conversations." />
+      ) : (
+        <div className="flex flex-col gap-4">
+          <p className="text-xs text-ink-dim">{totalFiltered} message{totalFiltered !== 1 ? 's' : ''} in {grouped.size} session{grouped.size !== 1 ? 's' : ''}</p>
+          <AnimatePresence initial={false}>
+            {Array.from(grouped.entries()).map(([sessionId, logs]) => (
+              <motion.section
+                key={sessionId}
+                layout
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, x: -12 }}
+                className="rounded-2xl border border-line bg-surface overflow-hidden"
+              >
+                {/* Session header */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-bg/50 px-5 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-md bg-brand/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-brand">
+                      {sessionId.slice(-8)}
+                    </span>
+                    <span className="text-xs text-ink-dim">
+                      {logs.length} message{logs.length !== 1 ? 's' : ''}
+                    </span>
+                    <span className="text-xs text-ink-dim/60">
+                      {formatDate(logs[logs.length - 1].created_at)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Messages in this session */}
+                <div className="divide-y divide-line">
+                  {logs.map((log) => (
+                    <div key={log.id} className="px-5 py-4">
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {log.matched_rule && (
+                            <span className="rounded-full bg-brand/10 px-2.5 py-0.5 text-[11px] font-semibold text-brand">
+                              {log.matched_rule}
+                            </span>
+                          )}
+                          <span className="text-[11px] text-ink-dim">{formatDate(log.created_at)}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onDelete(log.id)}
+                          aria-label="Delete this log"
+                          className="text-ink-dim/50 transition-colors hover:text-red-500"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                      {/* Visitor bubble */}
+                      <div className="mb-2 flex justify-end">
+                        <p className="max-w-[80%] rounded-2xl rounded-br-sm bg-brand px-4 py-2.5 text-sm text-white">
+                          {log.visitor_message}
+                        </p>
+                      </div>
+                      {/* Bot reply bubble */}
+                      <div className="flex justify-start">
+                        <p className="max-w-[80%] whitespace-pre-line rounded-2xl rounded-bl-sm bg-bg px-4 py-2.5 text-sm text-ink-dim">
+                          {log.bot_reply}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </motion.section>
+            ))}
+          </AnimatePresence>
+        </div>
+      )}
+    </div>
   )
 }
 
