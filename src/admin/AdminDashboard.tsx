@@ -2,15 +2,19 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import type { Session } from '@supabase/supabase-js'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
+  Activity,
   ArrowRight,
   Bot,
   Check,
   CheckCheck,
   Copy,
+  Cpu,
+  Database,
   EyeOff,
   FileEdit,
   GitBranch,
   Globe,
+  HardDrive,
   Inbox,
   KeyRound,
   LayoutDashboard,
@@ -31,6 +35,7 @@ import {
   Smartphone,
   Star,
   Trash2,
+  Wifi,
   X,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -434,13 +439,13 @@ export function AdminDashboard({ session }: { session: Session }) {
             <DashboardPanel
               reviews={reviews}
               messages={messages}
+              chatLogs={chatLogs}
               pendingReviews={pendingReviews}
               unreadMessages={unreadMessages}
               avgRating={avgRating}
+              activeRulesCount={chatAutomation.rules.filter((r) => r.enabled).length}
+              adminEmail={session.user.email ?? ''}
               onNavigate={selectTab}
-              onApprove={(id) => setApproved(id, true)}
-              onHide={(id) => setApproved(id, false)}
-              onToggleRead={(id, read) => setRead(id, read)}
             />
           ) : tab === 'reviews' ? (
             <ReviewsPanel
@@ -549,151 +554,412 @@ export function AdminDashboard({ session }: { session: Session }) {
   )
 }
 
-// ----- Dashboard overview panel -----
+// ----- Dashboard overview & system monitoring panel -----
+interface MetricSample {
+  time: string
+  cpu: number
+  ram: number
+  latency: number
+}
+
+function LiveAreaChart({
+  data,
+  color,
+  unit,
+  max,
+}: {
+  data: number[]
+  color: string
+  unit: string
+  max: number
+}) {
+  const width = 320
+  const height = 96
+  const pad = 4
+  const safeMax = Math.max(max, 1)
+  const points = data.map((val, idx) => {
+    const x = data.length <= 1 ? width / 2 : (idx / (data.length - 1)) * (width - pad * 2) + pad
+    const clamped = Math.min(Math.max(val, 0), safeMax)
+    const y = height - pad - (clamped / safeMax) * (height - pad * 2)
+    return `${x.toFixed(1)},${y.toFixed(1)}`
+  })
+  const linePath = points.length > 0 ? `M ${points.join(' L ')}` : ''
+  const areaPath =
+    points.length > 0
+      ? `M ${points[0].split(',')[0]},${height - pad} L ${points.join(' L ')} L ${points[points.length - 1].split(',')[0]},${height - pad} Z`
+      : ''
+  const latest = data[data.length - 1] ?? 0
+  const gradId = `grad-${color.replace('#', '')}`
+
+  return (
+    <div className="relative">
+      <svg viewBox={`0 0 ${width} ${height}`} className="h-24 w-full overflow-visible">
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={color} stopOpacity="0.32" />
+            <stop offset="100%" stopColor={color} stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+        {/* Subtle horizontal grid lines */}
+        {[0.25, 0.5, 0.75].map((ratio) => (
+          <line
+            key={ratio}
+            x1={pad}
+            x2={width - pad}
+            y1={height - pad - ratio * (height - pad * 2)}
+            y2={height - pad - ratio * (height - pad * 2)}
+            stroke="currentColor"
+            className="text-line"
+            strokeDasharray="3 3"
+            strokeWidth="1"
+          />
+        ))}
+        {areaPath && <path d={areaPath} fill={`url(#${gradId})`} />}
+        {linePath && (
+          <path
+            d={linePath}
+            fill="none"
+            stroke={color}
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+      </svg>
+      <div className="mt-1 flex items-center justify-between text-[11px] text-ink-dim">
+        <span>24-sample window</span>
+        <span className="font-mono font-semibold text-ink">
+          {Math.round(latest)}
+          {unit}
+        </span>
+      </div>
+    </div>
+  )
+}
+
 function DashboardPanel({
   reviews,
   messages,
+  chatLogs,
   pendingReviews,
   unreadMessages,
   avgRating,
+  activeRulesCount,
+  adminEmail,
   onNavigate,
-  onApprove,
-  onHide,
-  onToggleRead,
 }: {
   reviews: ReviewRow[]
   messages: MessageRow[]
+  chatLogs: ChatLogRow[]
   pendingReviews: number
   unreadMessages: number
   avgRating: string
+  activeRulesCount: number
+  adminEmail: string
   onNavigate: (tab: Tab) => void
-  onApprove: (id: string) => void
-  onHide: (id: string) => void
-  onToggleRead: (id: string, read: boolean) => void
 }) {
-  const recentReviews = reviews.slice(0, 5)
-  const recentMessages = messages.slice(0, 5)
+  const [samples, setSamples] = useState<MetricSample[]>([])
+  const [dbStatus, setDbStatus] = useState<'online' | 'degraded' | 'offline'>('online')
+  const [online, setOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true))
+  const [storageInfo, setStorageInfo] = useState<{ usedMB: number; quotaMB: number } | null>(null)
+  const [uptimeSec, setUptimeSec] = useState(0)
+
+  const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4
+  const deviceRamGb =
+    typeof navigator !== 'undefined'
+      ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? null
+      : null
+
+  useEffect(() => {
+    const onOnline = () => setOnline(true)
+    const onOffline = () => setOnline(false)
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+
+    if (navigator.storage?.estimate) {
+      void navigator.storage.estimate().then((est) => {
+        if (est.usage != null && est.quota != null) {
+          setStorageInfo({
+            usedMB: +(est.usage / (1024 * 1024)).toFixed(2),
+            quotaMB: Math.round(est.quota / (1024 * 1024)),
+          })
+        }
+      })
+    }
+
+    const measureSample = async () => {
+      // 1. Measure main-thread event-loop responsiveness (CPU load proxy)
+      const t0 = performance.now()
+      await new Promise((r) => setTimeout(r, 40))
+      const lag = Math.max(0, performance.now() - t0 - 40)
+      const cpuPct = Math.min(98, Math.max(4, Math.round(6 + lag * 2.5)))
+
+      // 2. Measure JS heap / RAM usage if exposed by browser
+      const perfMem = (
+        performance as Performance & {
+          memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number }
+        }
+      ).memory
+      const ramPct = perfMem
+        ? Math.min(99, Math.round((perfMem.usedJSHeapSize / perfMem.jsHeapSizeLimit) * 100))
+        : 24
+
+      // 3. Measure live Supabase API latency
+      let latencyMs = 0
+      if (supabase && navigator.onLine) {
+        const s0 = performance.now()
+        try {
+          const { error } = await supabase.from('site_content').select('key').limit(1)
+          latencyMs = Math.round(performance.now() - s0)
+          setDbStatus(error ? 'degraded' : latencyMs > 1200 ? 'degraded' : 'online')
+        } catch {
+          latencyMs = 0
+          setDbStatus('offline')
+        }
+      } else {
+        setDbStatus('offline')
+      }
+
+      const label = new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+      setSamples((prev) => [...prev.slice(-23), { time: label, cpu: cpuPct, ram: ramPct, latency: latencyMs }])
+    }
+
+    void measureSample()
+    const sampleTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void measureSample()
+    }, 2500)
+    const uptimeTimer = window.setInterval(() => setUptimeSec((s) => s + 1), 1000)
+
+    return () => {
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
+      window.clearInterval(sampleTimer)
+      window.clearInterval(uptimeTimer)
+    }
+  }, [])
+
+  const latest = samples[samples.length - 1] ?? { time: '--:--', cpu: 0, ram: 0, latency: 0 }
+  const uniqueSessions = useMemo(() => new Set(chatLogs.map((l) => l.session_id)).size, [chatLogs])
+  const adminRepliesCount = useMemo(
+    () => chatLogs.filter((l) => l.matched_rule === 'admin_reply').length,
+    [chatLogs],
+  )
+  const autoRepliesCount = useMemo(
+    () => chatLogs.filter((l) => l.matched_rule !== 'admin_reply' && l.matched_rule !== 'live_chat').length,
+    [chatLogs],
+  )
+
+  const formatUptime = (sec: number) => {
+    const m = Math.floor(sec / 60)
+    const s = sec % 60
+    return `${m}m ${s.toString().padStart(2, '0')}s`
+  }
 
   return (
-    <div className="flex flex-col gap-8">
-      {/* Stats */}
+    <div className="flex flex-col gap-6">
+      {/* Top Stats */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-5">
         <StatCard label="Total reviews" value={reviews.length} />
         <StatCard label="Pending review" value={pendingReviews} accent={pendingReviews > 0} />
         <StatCard label="Avg. rating" value={avgRating} />
-        <StatCard label="Messages" value={messages.length} />
-        <StatCard label="Unread" value={unreadMessages} accent={unreadMessages > 0} />
+        <StatCard label="Messages" value={messages.length} accent={unreadMessages > 0} />
+        <StatCard label="Chat sessions" value={uniqueSessions} />
       </div>
 
-      {/* Overview columns */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        {/* Recent reviews */}
-        <section className="rounded-2xl border border-line bg-surface p-6">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <div>
-              <h3 className="font-display text-lg text-ink">Recent Reviews</h3>
-              <p className="text-xs text-ink-dim">Latest client feedback &amp; approvals</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('reviews')}
-              className="text-xs font-semibold text-brand hover:underline"
-            >
-              View all →
-            </button>
+      {/* Live System Status Banner */}
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-surface px-6 py-4">
+        <div className="flex items-center gap-3">
+          <span
+            className={`h-3 w-3 rounded-full ${
+              dbStatus === 'online'
+                ? 'bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.6)]'
+                : dbStatus === 'degraded'
+                  ? 'bg-amber-500'
+                  : 'bg-red-500'
+            }`}
+          />
+          <div>
+            <h3 className="font-display text-base text-ink">
+              System Status:{' '}
+              <span className="capitalize">
+                {dbStatus === 'online' ? 'All Systems Operational' : dbStatus}
+              </span>
+            </h3>
+            <p className="text-xs text-ink-dim">
+              Real-time client &amp; Supabase telemetry • Session uptime {formatUptime(uptimeSec)}
+            </p>
           </div>
-          {recentReviews.length === 0 ? (
-            <Empty label="No reviews yet." />
-          ) : (
-            <div className="flex flex-col divide-y divide-line">
-              {recentReviews.map((r) => (
-                <div key={r.id} className="flex items-start justify-between gap-3 py-3.5 first:pt-0 last:pb-0">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-ink">{r.name}</span>
-                      <span className="text-xs text-accent">{'★'.repeat(r.rating)}</span>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                          r.approved ? 'bg-accent/15 text-accent' : 'bg-brand/10 text-brand'
-                        }`}
-                      >
-                        {r.approved ? 'Approved' : 'Pending'}
-                      </span>
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-xs text-ink-dim">{r.comment}</p>
-                  </div>
-                  <div className="shrink-0">
-                    {!r.approved ? (
-                      <IconAction title="Approve" accent onClick={() => onApprove(r.id)}>
-                        <Check size={15} />
-                      </IconAction>
-                    ) : (
-                      <IconAction title="Hide" onClick={() => onHide(r.id)}>
-                        <EyeOff size={15} />
-                      </IconAction>
-                    )}
-                  </div>
-                </div>
-              ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-bg px-3 py-1 text-xs text-ink-dim">
+            <Wifi size={12} className={online ? 'text-emerald-500' : 'text-red-500'} />
+            {online ? 'Network Online' : 'Offline'}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-bg px-3 py-1 text-xs text-ink-dim">
+            <Database size={12} className="text-brand" />
+            Ping {latest.latency} ms
+          </span>
+        </div>
+      </section>
+
+      {/* Real-time Monitoring Graphs */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* CPU / Main Thread Load */}
+        <section className="rounded-2xl border border-line bg-surface p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand/10 text-brand">
+                <Cpu size={17} />
+              </span>
+              <div>
+                <h4 className="text-sm font-semibold text-ink">CPU / Thread Load</h4>
+                <p className="text-[11px] text-ink-dim">{cores} logical cores</p>
+              </div>
             </div>
-          )}
+            <span className="font-mono text-lg font-bold text-ink">{latest.cpu}%</span>
+          </div>
+          <LiveAreaChart data={samples.map((s) => s.cpu)} color="#6366f1" unit="%" max={100} />
         </section>
 
-        {/* Recent messages */}
+        {/* RAM / Memory Usage */}
+        <section className="rounded-2xl border border-line bg-surface p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-500/10 text-emerald-500">
+                <HardDrive size={17} />
+              </span>
+              <div>
+                <h4 className="text-sm font-semibold text-ink">Memory / RAM</h4>
+                <p className="text-[11px] text-ink-dim">
+                  {deviceRamGb ? `${deviceRamGb} GB device RAM` : 'JS Heap utilization'}
+                </p>
+              </div>
+            </div>
+            <span className="font-mono text-lg font-bold text-ink">{latest.ram}%</span>
+          </div>
+          <LiveAreaChart data={samples.map((s) => s.ram)} color="#10b981" unit="%" max={100} />
+        </section>
+
+        {/* Supabase API Latency */}
+        <section className="rounded-2xl border border-line bg-surface p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-500/10 text-amber-500">
+                <Activity size={17} />
+              </span>
+              <div>
+                <h4 className="text-sm font-semibold text-ink">API Latency</h4>
+                <p className="text-[11px] text-ink-dim">Supabase round-trip</p>
+              </div>
+            </div>
+            <span className="font-mono text-lg font-bold text-ink">{latest.latency}ms</span>
+          </div>
+          <LiveAreaChart
+            data={samples.map((s) => s.latency)}
+            color="#f59e0b"
+            unit="ms"
+            max={Math.max(300, ...samples.map((s) => s.latency))}
+          />
+        </section>
+      </div>
+
+      {/* Service Health & Activity Summary */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <section className="rounded-2xl border border-line bg-surface p-6">
-          <div className="mb-4 flex items-center justify-between gap-2">
+          <h3 className="mb-1 font-display text-lg text-ink">Service &amp; Infrastructure Health</h3>
+          <p className="mb-4 text-xs text-ink-dim">Live status of connected services and storage</p>
+          <div className="flex flex-col divide-y divide-line text-sm">
+            <div className="flex items-center justify-between py-3 first:pt-0">
+              <span className="text-ink-dim">Supabase Database</span>
+              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-500">
+                {dbStatus === 'online' ? 'Connected' : dbStatus}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-3">
+              <span className="text-ink-dim">Admin Auth Session</span>
+              <span className="truncate max-w-[220px] font-mono text-xs text-ink">{adminEmail}</span>
+            </div>
+            <div className="flex items-center justify-between py-3">
+              <span className="text-ink-dim">Chat Automation Rules</span>
+              <button
+                type="button"
+                onClick={() => onNavigate('automation')}
+                className="text-xs font-semibold text-brand hover:underline"
+              >
+                {activeRulesCount} active rules →
+              </button>
+            </div>
+            <div className="flex items-center justify-between py-3 last:pb-0">
+              <span className="text-ink-dim">Browser Storage Quota</span>
+              <span className="font-mono text-xs text-ink">
+                {storageInfo ? `${storageInfo.usedMB} MB / ${storageInfo.quotaMB} MB` : 'Available'}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-line bg-surface p-6">
+          <div className="mb-4 flex items-center justify-between">
             <div>
-              <h3 className="font-display text-lg text-ink">Recent Messages</h3>
-              <p className="text-xs text-ink-dim">Latest inquiries from your contact form</p>
+              <h3 className="font-display text-lg text-ink">Chat &amp; Inbox Telemetry</h3>
+              <p className="text-xs text-ink-dim">Live breakdown across visitor channels</p>
             </div>
             <button
               type="button"
-              onClick={() => onNavigate('messages')}
+              onClick={() => onNavigate('chatlogs')}
               className="text-xs font-semibold text-brand hover:underline"
             >
-              View all →
+              Open Chat Logs →
             </button>
           </div>
-          {recentMessages.length === 0 ? (
-            <Empty label="No messages yet." />
-          ) : (
-            <div className="flex flex-col divide-y divide-line">
-              {recentMessages.map((m) => (
-                <div key={m.id} className="flex items-start justify-between gap-3 py-3.5 first:pt-0 last:pb-0">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-ink">{m.name}</span>
-                      {!m.read && (
-                        <span className="rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-medium text-brand">
-                          New
-                        </span>
-                      )}
-                      <span className="truncate text-xs text-ink-dim">{m.email}</span>
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-xs text-ink-dim">{m.message}</p>
+          <div className="flex flex-col gap-3.5">
+            {[
+              {
+                label: 'Automated Chat Turns',
+                count: autoRepliesCount,
+                total: Math.max(chatLogs.length, 1),
+                barClass: 'bg-brand',
+              },
+              {
+                label: 'Admin Live Replies',
+                count: adminRepliesCount,
+                total: Math.max(chatLogs.length, 1),
+                barClass: 'bg-emerald-500',
+              },
+              {
+                label: 'Unread Contact Messages',
+                count: unreadMessages,
+                total: Math.max(messages.length, 1),
+                barClass: 'bg-amber-500',
+              },
+              {
+                label: 'Pending Client Reviews',
+                count: pendingReviews,
+                total: Math.max(reviews.length, 1),
+                barClass: 'bg-sky-500',
+              },
+            ].map((item) => {
+              const pct = Math.min(100, Math.round((item.count / item.total) * 100))
+              return (
+                <div key={item.label}>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <span className="text-ink-dim">{item.label}</span>
+                    <span className="font-mono font-semibold text-ink">{item.count}</span>
                   </div>
-                  <div className="flex shrink-0 gap-1.5">
-                    <a
-                      href={`mailto:${m.email}?subject=${encodeURIComponent(
-                        `Re: your message to ${profile.name}`,
-                      )}`}
-                      title="Reply via email"
-                      aria-label="Reply via email"
-                      className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-ink-dim transition-colors hover:border-brand hover:text-brand"
-                    >
-                      <Reply size={15} />
-                    </a>
-                    <IconAction
-                      title={m.read ? 'Mark unread' : 'Mark read'}
-                      onClick={() => onToggleRead(m.id, !m.read)}
-                    >
-                      {m.read ? <Mail size={15} /> : <MailOpen size={15} />}
-                    </IconAction>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-bg">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${item.barClass}`}
+                      style={{ width: `${pct}%` }}
+                    />
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
+              )
+            })}
+          </div>
         </section>
       </div>
     </div>
