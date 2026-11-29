@@ -153,3 +153,29 @@ main > section:first-child {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-brand);
 }
+
+/* Print only the dedicated Resume Sheet so browsers never hang on full-page overlays */
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  #root > *:not(#printable-resume) {
+    display: none !important;
+  }
+
+  #printable-resume {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}

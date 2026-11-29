@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { ChevronDown, Download, Mail, MapPin, Phone } from 'lucide-react'
 import { stats } from '../data/content'
@@ -17,6 +18,45 @@ const item = {
 
 export function Hero() {
   const liveProfile = useSiteProfile()
+  const prefix = "Hi, I'm "
+  const firstName = liveProfile.firstName
+  const lastName = 'Dela Cruz'
+  const totalChars = prefix.length + firstName.length + 1 + lastName.length
+  const [typedCount, setTypedCount] = useState(0)
+
+  useEffect(() => {
+    let typeIntervalId: number | undefined
+
+    const runTypewriter = () => {
+      if (typeIntervalId) window.clearInterval(typeIntervalId)
+      setTypedCount(0)
+      typeIntervalId = window.setInterval(() => {
+        setTypedCount((prev) => {
+          if (prev >= totalChars) {
+            if (typeIntervalId) window.clearInterval(typeIntervalId)
+            return prev
+          }
+          return prev + 1
+        })
+      }, 48)
+    }
+
+    const startTimer = window.setTimeout(runTypewriter, 250)
+    const repeatTimer = window.setInterval(runTypewriter, 10000)
+
+    return () => {
+      window.clearTimeout(startTimer)
+      window.clearInterval(repeatTimer)
+      if (typeIntervalId) window.clearInterval(typeIntervalId)
+    }
+  }, [totalChars])
+
+  const typedPrefix = prefix.slice(0, Math.min(typedCount, prefix.length))
+  const afterPrefix = Math.max(0, typedCount - prefix.length)
+  const typedFirst = firstName.slice(0, Math.min(afterPrefix, firstName.length))
+  const afterFirst = Math.max(0, afterPrefix - firstName.length)
+  const showBreak = afterFirst >= 1
+  const typedLast = showBreak ? lastName.slice(0, afterFirst - 1) : ''
 
   return (
     <section
@@ -74,11 +114,21 @@ export function Hero() {
           </motion.p>
           <motion.h1
             variants={item}
-            className="mb-6 font-display text-4xl font-normal leading-[1.08] tracking-tight text-ink sm:mb-8 sm:text-6xl lg:text-[4.75rem]"
+            aria-label={`Hi, I'm ${liveProfile.firstName} Dela Cruz`}
+            className="mb-6 min-h-[2.2em] font-display text-4xl font-normal leading-[1.08] tracking-tight text-ink sm:mb-8 sm:text-6xl lg:text-[4.75rem]"
           >
-            Hi, I'm <span className="italic text-brand">{liveProfile.firstName}</span>
-            <br />
-            Dela Cruz
+            {typedPrefix}
+            <span className="italic text-brand">{typedFirst}</span>
+            {showBreak && <br />}
+            {typedLast}
+            <motion.span
+              aria-hidden
+              animate={{ opacity: [1, 0] }}
+              transition={{ duration: 0.7, repeat: Infinity, repeatType: 'reverse' }}
+              className="ml-0.5 inline-block font-light text-brand"
+            >
+              |
+            </motion.span>
           </motion.h1>
           <motion.p variants={item} className="mb-10 max-w-xl text-base font-medium leading-relaxed text-ink sm:text-lg">
             I help founders, executives, and growing teams reclaim their time — handling{' '}
@@ -120,7 +170,8 @@ export function Hero() {
         <Parallax offset={-36} className="w-full">
         <motion.div
           variants={item}
-          className="mx-auto w-full max-w-md rounded-2xl border border-line bg-surface/95 p-6 shadow-md backdrop-blur-md sm:p-9"
+          whileHover={{ y: -3 }}
+          className="mx-auto w-full max-w-md rounded-2xl border border-line bg-surface/95 p-6 shadow-md backdrop-blur-md transition-shadow hover:shadow-lg sm:p-9"
         >
           <div className="mx-auto mb-6 h-24 w-24 overflow-hidden rounded-full border-2 border-brand/25 bg-surface shadow-sm">
             <img

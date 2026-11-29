@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, Copy, Mail, MapPin, Phone } from 'lucide-react'
-import { services } from '../data/content'
+import { Check, Clock, Copy, Mail, MapPin, Phone } from 'lucide-react'
+import { services, tools } from '../data/content'
 import { Reveal } from './Reveal'
 import { SectionBg } from './SectionBg'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
@@ -23,13 +23,36 @@ export function Contact() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState<'email' | 'phone' | null>(null)
+  const [localTime, setLocalTime] = useState(() =>
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Manila',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).format(new Date()),
+  )
   const nameInputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setLocalTime(
+        new Intl.DateTimeFormat('en-US', {
+          timeZone: 'Asia/Manila',
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+        }).format(new Date()),
+      )
+    }, 30_000)
+    return () => window.clearInterval(id)
+  }, [])
 
   useEffect(() => {
     const onSelectService = (event: Event) => {
       const selected = (event as CustomEvent<string>).detail
       if (!selected) return
       const isListedService = services.some((s) => s.title === selected)
+      const isListedTool = tools.includes(selected) || selected === 'Your Custom Stack'
       setSent(false)
       setForm((prev) => ({
         ...prev,
@@ -38,7 +61,11 @@ export function Contact() {
           prev.message.trim().length === 0
             ? isListedService
               ? `Hi, I'm interested in your ${selected} service.`
-              : `Hi, I'd like to ask about your experience as ${selected}.`
+              : isListedTool
+                ? selected === 'Your Custom Stack'
+                  ? `Hi, I'd like to ask about your experience with our team's tools and workflow.`
+                  : `Hi, we use ${selected} and would like to discuss VA support.`
+                : `Hi, I'd like to ask about your experience as ${selected}.`
             : prev.message,
       }))
       window.setTimeout(() => nameInputRef.current?.focus(), 450)
@@ -152,6 +179,12 @@ export function Contact() {
                 <li className="flex items-center gap-2.5 text-ink-dim">
                   <MapPin size={20} className="shrink-0 text-brand" />
                   <span>{liveProfile.location}</span>
+                </li>
+                <li className="flex items-center gap-2.5 text-ink-dim">
+                  <Clock size={20} className="shrink-0 text-brand" />
+                  <span>
+                    Local time: <strong className="font-semibold text-ink">{localTime}</strong> (UTC+8 · Flexible with US/UK/AU hours)
+                  </span>
                 </li>
               </ul>
             </div>

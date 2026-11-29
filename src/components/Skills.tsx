@@ -16,9 +16,11 @@ export function Skills() {
               key={skill}
               initial={{ opacity: 0, y: 8 }}
               whileInView={{ opacity: 1, y: 0 }}
+              whileHover={{ y: -3, scale: 1.04 }}
+              whileTap={{ scale: 0.97 }}
               viewport={{ once: true }}
-              transition={{ duration: 0.4, delay: i * 0.03 }}
-              className="cursor-default rounded-full border border-line bg-surface px-5 py-3 text-sm font-medium text-ink transition-colors hover:border-brand hover:text-brand"
+              transition={{ duration: 0.3, delay: i * 0.025 }}
+              className="cursor-default rounded-full border border-line bg-surface px-5 py-3 text-sm font-medium text-ink transition-colors hover:border-brand hover:bg-brand/[0.04] hover:text-brand hover:shadow-sm"
             >
               {skill}
             </motion.span>

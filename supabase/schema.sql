@@ -39,12 +39,23 @@ create table if not exists public.site_content (
   updated_at timestamptz not null default now()
 );
 
+-- ---------- Chat support conversation logs ----------
+create table if not exists public.chat_logs (
+  id              uuid primary key default gen_random_uuid(),
+  session_id      text not null check (char_length(session_id) <= 80),
+  visitor_message text not null check (char_length(visitor_message) <= 500),
+  bot_reply       text not null check (char_length(bot_reply) <= 2000),
+  matched_rule    text,
+  created_at      timestamptz not null default now()
+);
+
 -- ============================================================================
 --  Enable Row-Level Security
 -- ============================================================================
 alter table public.reviews       enable row level security;
 alter table public.messages      enable row level security;
 alter table public.site_content  enable row level security;
+alter table public.chat_logs     enable row level security;
 
 -- ---------- Reviews policies ----------
 -- Public can read only approved reviews.
@@ -118,6 +129,25 @@ create policy "content admin write"
   on public.site_content for all
   to authenticated
   using (true) with check (true);
+
+-- ---------- Chat logs policies ----------
+-- Public visitors can log chat turns; only admin can read or delete them.
+drop policy if exists "chat_logs public insert" on public.chat_logs;
+create policy "chat_logs public insert"
+  on public.chat_logs for insert
+  with check (true);
+
+drop policy if exists "chat_logs admin read" on public.chat_logs;
+create policy "chat_logs admin read"
+  on public.chat_logs for select
+  to authenticated
+  using (true);
+
+drop policy if exists "chat_logs admin delete" on public.chat_logs;
+create policy "chat_logs admin delete"
+  on public.chat_logs for delete
+  to authenticated
+  using (true);
 
 -- ============================================================================
 --  Optional: seed a few approved reviews so the section isn't empty

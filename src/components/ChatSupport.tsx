@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { MessageCircle, Send, Sparkles, X } from 'lucide-react'
+import { RotateCcw, Send, Sparkles, X } from 'lucide-react'
 import { runChatAutomation } from '../lib/chatAutomation'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { useChatAutomationConfig, useSiteProfile } from '../lib/useSiteContent'
@@ -9,6 +9,60 @@ interface ChatMessage {
   id: string
   sender: 'assistant' | 'user'
   text: string
+}
+
+const CHAT_STORAGE_KEY = 'portfolio_chat_history_v1'
+const CHAT_SESSION_KEY = 'portfolio_chat_session_v1'
+
+function loadStoredMessages(greeting: string): ChatMessage[] {
+  try {
+    const raw = window.localStorage.getItem(CHAT_STORAGE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw) as ChatMessage[]
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.slice(-50)
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [{ id: 'welcome', sender: 'assistant', text: greeting }]
+}
+
+function getOrCreateSessionId(): string {
+  try {
+    const existing = window.localStorage.getItem(CHAT_SESSION_KEY)
+    if (existing) return existing
+    const id = `sess-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    window.localStorage.setItem(CHAT_SESSION_KEY, id)
+    return id
+  } catch {
+    return `sess-${Date.now()}`
+  }
+}
+
+/** Renders a plain string with **bold** markers and \n line breaks as React nodes. */
+function RichText({ text }: { text: string }) {
+  const lines = text.split('\n')
+  return (
+    <>
+      {lines.map((line, li) => {
+        // Split on **word** markers
+        const parts = line.split(/(\*\*[^*]+\*\*)/g)
+        return (
+          <span key={li}>
+            {parts.map((part, pi) => {
+              if (part.startsWith('**') && part.endsWith('**')) {
+                return <strong key={pi}>{part.slice(2, -2)}</strong>
+              }
+              return <span key={pi}>{part}</span>
+            })}
+            {li < lines.length - 1 && <br />}
+          </span>
+        )
+      })}
+    </>
+  )
 }
 
 export function ChatSupport() {
@@ -21,13 +75,10 @@ export function ChatSupport() {
   const [prompts, setPrompts] = useState<string[]>(() =>
     chatConfig.rules.filter((r) => r.enabled).slice(0, 4).map((r) => r.label),
   )
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [
-    {
-      id: 'welcome',
-      sender: 'assistant',
-      text: chatConfig.greetingMessage,
-    },
-  ])
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    loadStoredMessages(chatConfig.greetingMessage),
+  )
+  const sessionIdRef = useRef<string>(getOrCreateSessionId())
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -37,13 +88,16 @@ export function ChatSupport() {
 
   const listRef = useRef<HTMLDivElement | null>(null)
   const replyTimerRef = useRef<number | null>(null)
+  const inputRef = useRef<HTMLInputElement | null>(null)
 
+  // Cleanup timer on unmount
   useEffect(() => {
     return () => {
       if (replyTimerRef.current) window.clearTimeout(replyTimerRef.current)
     }
   }, [])
 
+  // Sync greeting / prompts when admin config changes
   useEffect(() => {
     setMessages((prev) =>
       prev.map((m) => (m.id === 'welcome' ? { ...m, text: chatConfig.greetingMessage } : m)),
@@ -51,32 +105,75 @@ export function ChatSupport() {
     setPrompts(chatConfig.rules.filter((r) => r.enabled).slice(0, 4).map((r) => r.label))
   }, [chatConfig.greetingMessage, chatConfig.rules])
 
+  // Persist chat conversation in localStorage
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(messages.slice(-50)))
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [messages])
+
+  // Auto-scroll to bottom on new messages
   useEffect(() => {
     if (!open) return
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages, showContactForm, thinking, open])
 
+  // Focus input when chat opens
+  useEffect(() => {
+    if (open) setTimeout(() => inputRef.current?.focus(), 200)
+  }, [open])
+
   const sendPrompt = (text: string) => {
     const trimmed = text.trim()
     if (!trimmed || thinking) return
 
-    setMessages((prev) => [
-      ...prev,
-      { id: `u-${Date.now()}`, sender: 'user', text: trimmed },
-    ])
+    const userMsg: ChatMessage = { id: `u-${Date.now()}`, sender: 'user', text: trimmed }
+    const nextHistory = [...messages, userMsg]
+    setMessages(nextHistory)
     setInput('')
     setThinking(true)
 
+    // Slight delay simulates natural "typing" time (scales with response length)
+    const delay = Math.min(300 + trimmed.length * 2, 800)
     replyTimerRef.current = window.setTimeout(() => {
-      const reply = runChatAutomation(trimmed, liveProfile, chatConfig)
+      const reply = runChatAutomation(trimmed, liveProfile, chatConfig, nextHistory)
       setThinking(false)
       setMessages((prev) => [
         ...prev,
         { id: `a-${Date.now() + 1}`, sender: 'assistant', text: reply.text },
       ])
-      if (reply.suggestedPrompts) setPrompts(reply.suggestedPrompts)
+      if (reply.suggestedPrompts?.length) setPrompts(reply.suggestedPrompts)
       if (reply.openForm) setShowContactForm(true)
-    }, 320)
+
+      // Store chat turn in Supabase if configured (non-blocking)
+      if (isSupabaseConfigured && supabase) {
+        void supabase
+          .from('chat_logs')
+          .insert({
+            session_id: sessionIdRef.current,
+            visitor_message: trimmed.slice(0, 500),
+            bot_reply: reply.text.slice(0, 2000),
+            matched_rule: reply.matchedRule ?? null,
+          })
+          .then(() => undefined, () => undefined)
+      }
+    }, delay)
+  }
+
+  const resetChat = () => {
+    const fresh: ChatMessage[] = [
+      { id: 'welcome', sender: 'assistant', text: chatConfig.greetingMessage },
+    ]
+    setMessages(fresh)
+    setShowContactForm(false)
+    setPrompts(chatConfig.rules.filter((r) => r.enabled).slice(0, 4).map((r) => r.label))
+    try {
+      window.localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(fresh))
+    } catch {
+      // ignore
+    }
   }
 
   const handleChatSubmit = (e: FormEvent<HTMLFormElement>) => {
@@ -92,16 +189,28 @@ export function ChatSupport() {
     const cleanEmail = email.trim()
     const cleanNote = note.trim()
 
+    const transcript = messages
+      .filter((m) => m.id !== 'welcome')
+      .slice(-8)
+      .map((m) => `${m.sender === 'user' ? 'Visitor' : 'Assistant'}: ${m.text}`)
+      .join('\n')
+
+    const fullMessage = transcript
+      ? `${cleanNote}\n\n--- Chat Conversation ---\n${transcript}`.slice(0, 2000)
+      : cleanNote
+
     if (isSupabaseConfigured && supabase) {
       setSending(true)
       const { error } = await supabase.from('messages').insert({
         name: cleanName,
         email: cleanEmail,
-        message: cleanNote,
+        message: fullMessage,
       })
       setSending(false)
       if (error) {
-        setFormError('Could not send your message. Please try again.')
+        setFormError(
+          `Could not send via inbox right now. You can email ${liveProfile.email} directly.`,
+        )
         return
       }
     } else {
@@ -140,21 +249,43 @@ export function ChatSupport() {
           >
             {/* Header */}
             <div className="flex items-center justify-between bg-brand px-5 py-4 text-white">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
-                  <h3 className="font-display text-base font-semibold">{liveProfile.name}</h3>
+              <div className="flex items-center gap-3">
+                <span className="relative h-10 w-10 shrink-0 rounded-full border-2 border-white/30 bg-surface">
+                  <span className="block h-full w-full overflow-hidden rounded-full">
+                    <img
+                      src={`${import.meta.env.BASE_URL}profile-avatar.jpg`}
+                      alt={liveProfile.name}
+                      className="h-full w-full origin-top scale-125 object-cover object-top"
+                    />
+                  </span>
+                  <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 animate-pulse rounded-full border-2 border-brand bg-emerald-400" />
+                </span>
+                <div>
+                  <h3 className="font-display text-base font-semibold">Ask {liveProfile.firstName}</h3>
+                  <p className="text-xs text-white/80">VA Support · Typically replies fast</p>
                 </div>
-                <p className="text-xs text-white/80">Chat Support · Typically replies fast</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label="Close chat"
-                className="rounded-full p-1.5 text-white/80 transition-colors hover:bg-white/15 hover:text-white"
-              >
-                <X size={18} />
-              </button>
+              <div className="flex items-center gap-1">
+                {messages.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={resetChat}
+                    aria-label="Clear chat conversation"
+                    title="Clear chat"
+                    className="rounded-full p-1.5 text-white/80 transition-colors hover:bg-white/15 hover:text-white"
+                  >
+                    <RotateCcw size={15} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label="Close chat"
+                  className="rounded-full p-1.5 text-white/80 transition-colors hover:bg-white/15 hover:text-white"
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
 
             {/* Messages */}
@@ -163,21 +294,30 @@ export function ChatSupport() {
               className="flex max-h-[45vh] flex-col gap-3 overflow-y-auto bg-bg/50 p-4 sm:max-h-72"
             >
               {messages.map((m) => (
-                <div
+                <motion.div
                   key={m.id}
-                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.18 }}
+                  className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
                     m.sender === 'user'
                       ? 'self-end rounded-br-sm bg-brand text-white'
                       : 'self-start rounded-bl-sm border border-line bg-surface text-ink'
                   }`}
                 >
-                  {m.text}
-                </div>
+                  {m.sender === 'assistant' ? <RichText text={m.text} /> : m.text}
+                </motion.div>
               ))}
 
               {thinking && (
-                <div className="self-start rounded-2xl rounded-bl-sm border border-line bg-surface px-3.5 py-2 text-xs text-ink-dim">
-                  Typing…
+                <div className="flex self-start gap-1 rounded-2xl rounded-bl-sm border border-line bg-surface px-4 py-3">
+                  {[0, 1, 2].map((i) => (
+                    <span
+                      key={i}
+                      className="h-1.5 w-1.5 animate-bounce rounded-full bg-ink-dim"
+                      style={{ animationDelay: `${i * 150}ms` }}
+                    />
+                  ))}
                 </div>
               )}
 
@@ -188,7 +328,8 @@ export function ChatSupport() {
                     key={q}
                     type="button"
                     onClick={() => sendPrompt(q)}
-                    className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-ink-dim transition-colors hover:border-brand hover:text-brand"
+                    disabled={thinking}
+                    className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-ink-dim transition-colors hover:border-brand hover:text-brand disabled:opacity-50"
                   >
                     <Sparkles size={11} className="text-brand" />
                     {q}
@@ -198,10 +339,13 @@ export function ChatSupport() {
 
               {/* Inline direct message form */}
               {showContactForm && (
-                <form
+                <motion.form
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
                   onSubmit={handleDirectMessage}
                   className="mt-1 flex flex-col gap-2 rounded-2xl border border-line bg-surface p-3.5"
                 >
+                  <p className="text-xs font-medium text-ink-dim">Send {liveProfile.firstName} a message:</p>
                   <input
                     type="text"
                     maxLength={120}
@@ -225,7 +369,7 @@ export function ChatSupport() {
                     maxLength={2000}
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
-                    placeholder="Write your message…"
+                    placeholder="What do you need help with?"
                     required
                     className="resize-none rounded-xl border border-line bg-bg px-3 py-2 text-xs text-ink outline-none focus:border-brand"
                   />
@@ -243,10 +387,10 @@ export function ChatSupport() {
                       disabled={sending}
                       className="rounded-full bg-brand px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-2 disabled:opacity-60"
                     >
-                      {sending ? 'Sending…' : 'Send to Inbox'}
+                      {sending ? 'Sending…' : 'Send Message'}
                     </button>
                   </div>
-                </form>
+                </motion.form>
               )}
             </div>
 
@@ -256,18 +400,19 @@ export function ChatSupport() {
               className="flex items-center gap-2 border-t border-line bg-surface px-3 py-2.5"
             >
               <input
+                ref={inputRef}
                 type="text"
                 maxLength={300}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Ask a question…"
+                placeholder="Ask me anything…"
                 className="min-w-0 flex-1 rounded-full border border-line bg-bg px-3.5 py-2 text-sm text-ink outline-none focus:border-brand"
               />
               <button
                 type="submit"
-                disabled={thinking}
+                disabled={thinking || !input.trim()}
                 aria-label="Send chat message"
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand text-white transition-colors hover:bg-brand-2 disabled:opacity-60"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand text-white transition-colors hover:bg-brand-2 disabled:opacity-50"
               >
                 <Send size={15} />
               </button>
@@ -285,13 +430,23 @@ export function ChatSupport() {
         aria-label={open ? 'Close chat support' : 'Open chat support'}
         className="flex h-14 items-center gap-2.5 rounded-full border border-line bg-surface px-4 text-sm font-semibold text-ink shadow-lg transition-colors hover:border-brand"
       >
-        <span className="relative grid h-8 w-8 place-items-center rounded-full bg-brand text-white">
-          {open ? <X size={16} /> : <MessageCircle size={16} />}
+        <span className="relative grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand text-white">
+          {open ? (
+            <X size={16} />
+          ) : (
+            <span className="block h-full w-full overflow-hidden rounded-full border border-brand/30 bg-surface">
+              <img
+                src={`${import.meta.env.BASE_URL}profile-avatar.jpg`}
+                alt={liveProfile.name}
+                className="h-full w-full origin-top scale-125 object-cover object-top"
+              />
+            </span>
+          )}
           {!open && (
             <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-surface bg-emerald-500" />
           )}
         </span>
-        <span className="hidden sm:inline">Chat Support</span>
+        <span className="hidden sm:inline">Ask {liveProfile.firstName}</span>
       </motion.button>
     </div>
   )

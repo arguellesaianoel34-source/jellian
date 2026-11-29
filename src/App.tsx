@@ -2,6 +2,7 @@ import { About } from './components/About'
 import { ChatSupport } from './components/ChatSupport'
 import { Contact } from './components/Contact'
 import { Experience } from './components/Experience'
+import { FAQ } from './components/FAQ'
 import { Footer } from './components/Footer'
 import { Hero } from './components/Hero'
 import { Navbar } from './components/Navbar'
@@ -24,6 +25,7 @@ export default function App() {
         <Experience />
         <Tools />
         <Rating />
+        <FAQ />
         <Contact />
       </main>
       <Footer />

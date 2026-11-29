@@ -44,6 +44,15 @@ type Tab = 'dashboard' | 'reviews' | 'messages' | 'content' | 'automation' | 'ac
 type ReviewFilter = 'all' | 'pending' | 'approved'
 type MessageFilter = 'all' | 'unread' | 'read'
 
+interface ChatLogRow {
+  id: string
+  session_id: string
+  visitor_message: string
+  bot_reply: string
+  matched_rule: string | null
+  created_at: string
+}
+
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString(undefined, {
     year: 'numeric',
@@ -62,19 +71,26 @@ export function AdminDashboard({ session }: { session: Session }) {
   const [siteProfile, setSiteProfile] = useState<EditableProfile>(defaultEditableProfile)
   const [chatAutomation, setChatAutomation] =
     useState<EditableChatAutomation>(defaultChatAutomation)
+  const [chatLogs, setChatLogs] = useState<ChatLogRow[]>([])
   const [loading, setLoading] = useState(true)
 
   const load = useCallback(async () => {
     if (!supabase) return
     setLoading(true)
-    const [rv, ms, sc, ca] = await Promise.all([
+    const [rv, ms, sc, ca, cl] = await Promise.all([
       supabase.from('reviews').select('*').order('created_at', { ascending: false }),
       supabase.from('messages').select('*').order('created_at', { ascending: false }),
       supabase.from('site_content').select('value').eq('key', 'profile').maybeSingle(),
       supabase.from('site_content').select('value').eq('key', 'chat_automation').maybeSingle(),
+      supabase
+        .from('chat_logs')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(30),
     ])
     if (rv.data) setReviews(rv.data)
     if (ms.data) setMessages(ms.data)
+    if (cl.data) setChatLogs(cl.data as ChatLogRow[])
     if (sc.data?.value && typeof sc.data.value === 'object') {
       const merged = { ...defaultEditableProfile, ...(sc.data.value as Partial<EditableProfile>) }
       setSiteProfile(merged)
@@ -369,7 +385,16 @@ export function AdminDashboard({ session }: { session: Session }) {
           ) : tab === 'content' ? (
             <SiteContentPanel initial={siteProfile} onSave={saveProfile} />
           ) : tab === 'automation' ? (
-            <AutomationPanel initial={chatAutomation} onSave={saveChatAutomation} />
+            <AutomationPanel
+              initial={chatAutomation}
+              onSave={saveChatAutomation}
+              chatLogs={chatLogs}
+              onDeleteChatLog={async (id) => {
+                if (!supabase) return
+                await supabase.from('chat_logs').delete().eq('id', id)
+                setChatLogs((prev) => prev.filter((c) => c.id !== id))
+              }}
+            />
           ) : (
             <AccountPanel email={session.user.email ?? ''} />
           )}
@@ -902,9 +927,13 @@ function SiteContentPanel({
 function AutomationPanel({
   initial,
   onSave,
+  chatLogs,
+  onDeleteChatLog,
 }: {
   initial: EditableChatAutomation
   onSave: (next: EditableChatAutomation) => Promise<boolean>
+  chatLogs: ChatLogRow[]
+  onDeleteChatLog: (id: string) => Promise<void>
 }) {
   const [form, setForm] = useState<EditableChatAutomation>(initial)
   const [saving, setSaving] = useState(false)
@@ -1190,6 +1219,63 @@ function AutomationPanel({
             </span>
           )}
         </div>
+      </div>
+
+      {/* Stored client chat conversation logs */}
+      <div className="rounded-2xl border border-line bg-surface p-6">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div>
+            <h3 className="font-display text-lg text-ink">Recent Client Chat Logs</h3>
+            <p className="text-xs text-ink-dim">
+              Automatically saved visitor questions &amp; bot replies (requires the{' '}
+              <code>chat_logs</code> table in Supabase).
+            </p>
+          </div>
+          <span className="rounded-full bg-bg px-3 py-1 text-xs font-semibold text-ink-dim">
+            {chatLogs.length} logged
+          </span>
+        </div>
+
+        {chatLogs.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-line bg-bg/50 p-4 text-xs text-ink-dim">
+            No chat conversations logged yet.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {chatLogs.map((log) => (
+              <div
+                key={log.id}
+                className="rounded-xl border border-line bg-bg/40 p-4 text-xs"
+              >
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-ink-dim">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[11px]">{log.session_id}</span>
+                    {log.matched_rule && (
+                      <span className="rounded-full bg-brand/10 px-2 py-0.5 text-[10px] font-semibold text-brand">
+                        Rule: {log.matched_rule}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span>{formatDate(log.created_at)}</span>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteChatLog(log.id)}
+                      aria-label="Delete chat log"
+                      className="text-ink-dim transition-colors hover:text-red-500"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+                <p className="font-semibold text-ink">Visitor: {log.visitor_message}</p>
+                <p className="mt-1 whitespace-pre-line text-ink-dim">
+                  Reply: {log.bot_reply}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </form>
   )

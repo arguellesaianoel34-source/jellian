@@ -13,7 +13,10 @@ export interface Stat {
 export interface Service {
   icon: string // lucide icon name
   title: string
+  category: 'Operations & Admin' | 'Client & Sales' | 'Marketing & CRM'
   description: string
+  deliverables: string[]
+  tools: string[]
 }
 
 export interface Highlight {
@@ -71,12 +74,84 @@ export const highlights: Highlight[] = [
 ]
 
 export const services: Service[] = [
-  { icon: 'FolderKanban', title: 'Administrative Support', description: 'Data entry, document management, and day-to-day operational support to keep everything running smoothly.' },
-  { icon: 'CalendarDays', title: 'Calendar & Email', description: 'Inbox management, scheduling, and appointment setting so you never miss what matters.' },
-  { icon: 'Headphones', title: 'Customer Service', description: 'Responsive support via phone, email, and SMS that keeps your customers happy and loyal.' },
-  { icon: 'Crosshair', title: 'Lead Generation', description: 'Prospecting and list building with tools like Apollo.io to fuel your sales pipeline.' },
-  { icon: 'Database', title: 'CRM & Data Management', description: 'Organized CRM workflows in HubSpot and GoHighLevel that keep your data clean and actionable.' },
-  { icon: 'Share2', title: 'Social Media Management', description: 'Content scheduling and community engagement to grow and maintain your online presence.' },
+  {
+    icon: 'FolderKanban',
+    title: 'Administrative Support',
+    category: 'Operations & Admin',
+    description:
+      'Data entry, document management, and day-to-day operational support to keep everything running smoothly.',
+    deliverables: [
+      'SOPs & digital file organization',
+      'Accurate data entry & spreadsheets',
+      'Daily operations & team coordination',
+    ],
+    tools: ['Google Workspace', 'Microsoft Office', 'Trello'],
+  },
+  {
+    icon: 'CalendarDays',
+    title: 'Calendar & Email',
+    category: 'Operations & Admin',
+    description:
+      'Inbox management, scheduling, and appointment setting so you never miss what matters.',
+    deliverables: [
+      'Inbox zero & priority filtering',
+      'Client appointments & estimates',
+      'Meeting agendas & follow-ups',
+    ],
+    tools: ['Google Workspace', 'Microsoft Office', 'Zoom'],
+  },
+  {
+    icon: 'Headphones',
+    title: 'Customer Service',
+    category: 'Client & Sales',
+    description:
+      'Responsive support via phone, email, and SMS that keeps your customers happy and loyal.',
+    deliverables: [
+      'Phone, email & SMS ticket replies',
+      'Dispatch & technician scheduling',
+      'Order updates & client retention',
+    ],
+    tools: ['Shopify', 'Slack', 'Zoom'],
+  },
+  {
+    icon: 'Crosshair',
+    title: 'Lead Generation',
+    category: 'Client & Sales',
+    description:
+      'Prospecting and list building with tools like Apollo.io to fuel your sales pipeline.',
+    deliverables: [
+      'Targeted B2B/real estate prospecting',
+      'Verified contact list building',
+      'Outreach & pipeline prep',
+    ],
+    tools: ['Apollo.io', 'Google Workspace'],
+  },
+  {
+    icon: 'Database',
+    title: 'CRM & Data Management',
+    category: 'Marketing & CRM',
+    description:
+      'Organized CRM workflows in HubSpot and GoHighLevel that keep your data clean and actionable.',
+    deliverables: [
+      'Pipeline stages & contact hygiene',
+      'Lead tagging & activity tracking',
+      'Automated follow-up support',
+    ],
+    tools: ['HubSpot CRM', 'GoHighLevel'],
+  },
+  {
+    icon: 'Share2',
+    title: 'Social Media Management',
+    category: 'Marketing & CRM',
+    description:
+      'Content scheduling and community engagement to grow and maintain your online presence.',
+    deliverables: [
+      'Content calendar & post scheduling',
+      'Branded Canva graphics & captions',
+      'DM & comment engagement',
+    ],
+    tools: ['Meta Business Suite', 'Canva'],
+  },
 ]
 
 export const skills: string[] = [

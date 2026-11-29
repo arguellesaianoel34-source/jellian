@@ -8,6 +8,107 @@ export function openResumeModal() {
   window.dispatchEvent(new CustomEvent('portfolio:open-resume'))
 }
 
+function ResumeSheetContent({
+  liveProfile,
+  isPrint = false,
+}: {
+  liveProfile: ReturnType<typeof useSiteProfile>
+  isPrint?: boolean
+}) {
+  return (
+    <div
+      className={
+        isPrint
+          ? 'mx-auto w-full bg-white p-2 text-ink'
+          : 'mx-auto max-w-2xl rounded-2xl border border-line bg-white p-6 text-ink shadow-xs sm:p-10'
+      }
+    >
+      <div className="border-b border-line pb-4 text-center">
+        <h3 className="font-display text-2xl font-normal tracking-tight sm:text-3xl">
+          {liveProfile.name}
+        </h3>
+        <p className="mt-1 text-xs font-semibold uppercase tracking-[0.22em] text-ink-dim">
+          {liveProfile.role}
+        </p>
+      </div>
+
+      <div className="mt-5 grid gap-6 md:grid-cols-[0.38fr_0.62fr] print:grid-cols-[0.38fr_0.62fr]">
+        {/* Left column */}
+        <div className="space-y-4 border-b border-line pb-4 md:border-b-0 md:border-r md:pb-0 md:pr-5 print:border-b-0 print:border-r print:pb-0 print:pr-5">
+          <div className="space-y-1 text-xs text-ink-dim">
+            <p className="break-words">{liveProfile.phone}</p>
+            <p className="break-all">{liveProfile.email}</p>
+            <p>{liveProfile.location}</p>
+          </div>
+
+          <div>
+            <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-ink">
+              Education
+            </h4>
+            <p className="text-xs font-semibold text-ink">
+              {education.school} ({education.period})
+            </p>
+            <p className="text-xs text-ink-dim">{education.degree}</p>
+          </div>
+
+          <div>
+            <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-ink">
+              Skills
+            </h4>
+            <ul className="space-y-1 text-xs text-ink-dim">
+              {skills.map((s) => (
+                <li key={s}>• {s}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div>
+            <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-ink">
+              Tools
+            </h4>
+            <ul className="space-y-1 text-xs text-ink-dim">
+              {tools.map((t) => (
+                <li key={t}>• {t}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+
+        {/* Right column */}
+        <div className="space-y-4">
+          <div>
+            <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-ink">
+              Summary
+            </h4>
+            <p className="text-xs leading-relaxed text-ink-dim">{liveProfile.summary}</p>
+          </div>
+
+          <div>
+            <h4 className="mb-2.5 text-[11px] font-bold uppercase tracking-wider text-ink">
+              Work Experience
+            </h4>
+            <div className="space-y-3.5">
+              {experience.map((job) => (
+                <div key={job.role + job.period} className="break-inside-avoid">
+                  <p className="text-xs font-semibold text-ink">
+                    {job.org} | {job.role}
+                  </p>
+                  <p className="mb-1 text-[11px] text-brand">{job.period}</p>
+                  <ul className="space-y-1 text-xs leading-relaxed text-ink-dim">
+                    {job.bullets.map((b) => (
+                      <li key={b}>• {b}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function ResumeModal() {
   const liveProfile = useSiteProfile()
   const [open, setOpen] = useState(false)
@@ -29,7 +130,8 @@ export function ResumeModal() {
   }, [open])
 
   return (
-    <AnimatePresence>
+    <>
+      <AnimatePresence>
       {open && (
         <motion.div
           initial={{ opacity: 0 }}
@@ -94,92 +196,7 @@ export function ResumeModal() {
             {/* Body */}
             <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
               {view === 'sheet' ? (
-                <div className="mx-auto max-w-2xl rounded-2xl border border-line bg-white p-6 text-ink shadow-xs sm:p-10">
-                  <div className="border-b border-line pb-5 text-center">
-                    <h3 className="font-display text-2xl font-normal tracking-tight sm:text-3xl">
-                      {liveProfile.name}
-                    </h3>
-                    <p className="mt-1 text-xs font-semibold uppercase tracking-[0.22em] text-ink-dim">
-                      {liveProfile.role}
-                    </p>
-                  </div>
-
-                  <div className="mt-6 grid gap-6 md:grid-cols-[0.38fr_0.62fr]">
-                    {/* Left column */}
-                    <div className="space-y-5 border-b border-line pb-5 md:border-b-0 md:border-r md:pb-0 md:pr-5">
-                      <div className="space-y-1.5 text-xs text-ink-dim">
-                        <p className="break-words">{liveProfile.phone}</p>
-                        <p className="break-all">{liveProfile.email}</p>
-                        <p>{liveProfile.location}</p>
-                      </div>
-
-                      <div>
-                        <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-ink">
-                          Education
-                        </h4>
-                        <p className="text-xs font-semibold text-ink">
-                          {education.school} ({education.period})
-                        </p>
-                        <p className="text-xs text-ink-dim">{education.degree}</p>
-                      </div>
-
-                      <div>
-                        <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-ink">
-                          Skills
-                        </h4>
-                        <ul className="space-y-1 text-xs text-ink-dim">
-                          {skills.map((s) => (
-                            <li key={s}>• {s}</li>
-                          ))}
-                        </ul>
-                      </div>
-
-                      <div>
-                        <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-ink">
-                          Tools
-                        </h4>
-                        <ul className="space-y-1 text-xs text-ink-dim">
-                          {tools.map((t) => (
-                            <li key={t}>• {t}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-
-                    {/* Right column */}
-                    <div className="space-y-5">
-                      <div>
-                        <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-ink">
-                          Summary
-                        </h4>
-                        <p className="text-xs leading-relaxed text-ink-dim">
-                          {liveProfile.summary}
-                        </p>
-                      </div>
-
-                      <div>
-                        <h4 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-ink">
-                          Work Experience
-                        </h4>
-                        <div className="space-y-4">
-                          {experience.map((job) => (
-                            <div key={job.role + job.period}>
-                              <p className="text-xs font-semibold text-ink">
-                                {job.org} | {job.role}
-                              </p>
-                              <p className="mb-1.5 text-[11px] text-brand">{job.period}</p>
-                              <ul className="space-y-1 text-xs leading-relaxed text-ink-dim">
-                                {job.bullets.map((b) => (
-                                  <li key={b}>• {b}</li>
-                                ))}
-                              </ul>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <ResumeSheetContent liveProfile={liveProfile} />
               ) : (
                 <div className="flex flex-col gap-6">
                   {/* Summary */}
@@ -284,6 +301,12 @@ export function ResumeModal() {
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+
+      {/* Dedicated static sheet rendered only when printing */}
+      <div id="printable-resume" className="hidden print:block">
+        <ResumeSheetContent liveProfile={liveProfile} isPrint />
+      </div>
+    </>
   )
 }

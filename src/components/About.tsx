@@ -127,7 +127,7 @@ export function About() {
               <p className="mb-4 text-lg text-ink-dim">{liveProfile.summary}</p>
               <div className="mb-10 mt-8">
                 <h4 className="mb-3 font-display text-xl">Education</h4>
-                <div className="flex items-start gap-4 rounded-xl border border-line border-l-4 border-l-brand bg-surface p-5">
+                <div className="flex items-start gap-4 rounded-xl border border-line border-l-4 border-l-brand bg-surface p-5 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-sm">
                   <GraduationCap className="mt-1 shrink-0 text-brand" />
                   <div>
                     <strong>{education.degree}</strong>
@@ -142,8 +142,8 @@ export function About() {
             <div className="grid gap-4 sm:grid-cols-2">
               {highlights.map((h, i) => (
                 <Reveal key={h.title} delay={i * 0.08}>
-                  <div className="group h-full rounded-xl border border-line bg-surface p-6 transition-colors duration-300 hover:border-brand">
-                    <Icon name={h.icon} className="mb-3 text-brand" size={30} />
+                  <div className="group h-full rounded-xl border border-line bg-surface p-6 transition-all duration-300 hover:-translate-y-1 hover:border-brand hover:shadow-sm">
+                    <Icon name={h.icon} className="mb-3 text-brand transition-transform duration-300 group-hover:scale-110" size={30} />
                     <h4 className="mb-1.5 text-lg font-semibold">{h.title}</h4>
                     <p className="text-sm text-ink-dim">{h.description}</p>
                   </div>

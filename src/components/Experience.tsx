@@ -38,10 +38,12 @@ export function Experience() {
         <div className="grid gap-6 lg:grid-cols-2 lg:gap-8">
           {experience.map((job, i) => (
             <Reveal key={job.role + job.period} delay={i * 0.06}>
-              <button
+              <motion.button
                 type="button"
+                whileHover={{ y: -4 }}
+                whileTap={{ scale: 0.985 }}
                 onClick={() => setSelected({ job, index: i })}
-                className="group relative flex h-full w-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-line bg-surface p-6 text-left transition-all duration-300 hover:-translate-y-0.5 hover:border-brand hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 sm:p-8"
+                className="group relative flex h-full w-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-line bg-surface p-6 text-left transition-colors duration-300 hover:border-brand hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 sm:p-8"
               >
                 {/* Oversized index watermark — drifts on scroll */}
                 <Parallax
@@ -72,7 +74,7 @@ export function Experience() {
                 <span className="mt-6 inline-flex items-center gap-1.5 text-xs font-semibold text-brand opacity-85 transition-all group-hover:gap-2 group-hover:opacity-100">
                   View full details <ArrowRight size={14} />
                 </span>
-              </button>
+              </motion.button>
             </Reveal>
           ))}
         </div>

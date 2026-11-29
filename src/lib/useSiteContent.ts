@@ -50,44 +50,197 @@ export const defaultChatAutomation: EditableChatAutomation = {
     {
       id: 'rule-services',
       label: 'Services',
-      keywords: 'service, offer, help, admin, calendar, email, social media, lead',
-      reply: `I offer ${services.map((s) => s.title).join(', ')}. Would you like to share what tasks you need help with?`,
+      keywords: 'service, services, offer, what do you do, what can you do, how can you help',
+      reply: `I offer ${services.map((s) => s.title).join(', ')}. Which one do you need help with most?`,
       openForm: false,
       enabled: true,
     },
     {
       id: 'rule-tools',
       label: 'Tools & CRM',
-      keywords: 'tool, crm, software, hubspot, gohighlevel, apollo, canva, slack, google',
+      keywords: 'tool, tools, crm, software, tech stack, platform, hubspot, gohighlevel, ghl, apollo, canva, slack, google workspace, microsoft office',
       reply:
-        'I work daily with HubSpot, GoHighLevel, Apollo.io, Google Workspace, Microsoft Office, Canva, Slack, Zoom, and social media scheduling tools.',
+        'I work daily with **HubSpot CRM, GoHighLevel (GHL), Apollo.io, Shopify, Google Workspace, Microsoft Office, Meta Business Suite, Canva, Zoom, Slack, and Trello**. I also learn new tools quickly!',
       openForm: false,
       enabled: true,
     },
     {
       id: 'rule-experience',
       label: 'Experience',
-      keywords: 'experience, year, background, resume, cv, history',
+      keywords: 'experience, years, background, history, work history, previous job, career',
       reply:
-        'I have 5+ years of experience supporting businesses in administrative operations, customer service, lead generation, CRM workflows, and social media. You can also download my full resume from the top of the page!',
+        'I have **5+ years of VA experience** across sales operations (Elev8 Matrix – Frylow), social media & admin (Reyes Royalty Construction), administrative support (Remote VA PH), and dispatch coordination (Razr Cleaning & Towing).',
       openForm: false,
       enabled: true,
     },
     {
       id: 'rule-hire',
       label: 'Hire & Rates',
-      keywords: 'hire, rate, price, cost, available, availability, book, schedule, work together',
-      reply: `I'd love to support your business! Share your details below (project scope, hours, or timeline) and I'll reply directly at ${profile.email}.`,
+      keywords: 'hire, rate, rates, price, pricing, cost, salary, fee, budget, hourly, monthly, trial, payment, wise, paypal',
+      reply: `My rates are flexible based on **part-time or full-time** hours and task scope (paid trials are welcome too). Share your details below and I'll send a clear quote to your email!`,
       openForm: true,
       enabled: true,
     },
     {
       id: 'rule-contact',
       label: 'Direct Message',
-      keywords: 'message, contact, email, phone, call, reach',
+      keywords: 'message, send a message, direct message, dm, reach out, get started, work together',
       reply:
         'Sure! Fill in your name, email, and message below and it will go straight to my inbox.',
       openForm: true,
+      enabled: true,
+    },
+    {
+      id: 'rule-availability',
+      label: 'Availability',
+      keywords: 'available, availability, full-time, part-time, hours, timezone, shift, est, pst, cst, aest, gmt, uk, us, australia, weekend, start date',
+      reply:
+        'Yes! I am available for **full-time or part-time** remote work (including flexible weekend coverage if needed). I am in Iloilo City (UTC+8) and adapt smoothly to **US, UK, or Australian** hours.',
+      openForm: false,
+      enabled: true,
+    },
+    {
+      id: 'rule-interview',
+      label: 'Book Interview',
+      keywords: 'interview, discovery call, intro call, video call, zoom call, google meet, schedule a call, book a call, meeting',
+      reply:
+        "I'd love to hop on an interview or discovery call! Leave your name, email, and preferred date/timezone below and I'll send a calendar invite right over.",
+      openForm: true,
+      enabled: true,
+    },
+    {
+      id: 'rule-calendar',
+      label: 'Calendar & Email',
+      keywords: 'calendar, inbox, email management, appointment, scheduling, schedule',
+      reply:
+        'I handle **Calendar & Email Management**—organizing your inbox, prioritizing urgent messages, booking appointments, and sending timely follow-ups so nothing slips through the cracks.',
+      openForm: false,
+      enabled: true,
+    },
+    {
+      id: 'rule-customer-service',
+      label: 'Customer Service',
+      keywords: 'customer service, customer support, client support, phone calls, inbound, outbound, cold call, sms, tickets',
+      reply:
+        'I provide responsive **Customer Service** via phone, email, and SMS—handling inquiries, dispatch coordination, follow-ups, and keeping clients happy.',
+      openForm: false,
+      enabled: true,
+    },
+    {
+      id: 'rule-lead-gen',
+      label: 'Lead Generation',
+      keywords: 'lead, leads, lead generation, prospecting, list building, outreach, pipeline',
+      reply:
+        'I handle **Lead Generation & Prospecting** using tools like Apollo.io and CRM workflows in HubSpot/GoHighLevel to keep your sales pipeline clean and growing.',
+      openForm: false,
+      enabled: true,
+    },
+    {
+      id: 'rule-real-estate',
+      label: 'Real Estate VA',
+      keywords: 'real estate, realtor, property, broker, listing, mls, zillow',
+      reply:
+        '**Real Estate Support** is one of my specialties—handling CRM updates (HubSpot/GoHighLevel), lead follow-ups, appointment setting, and calendar coordination.',
+      openForm: false,
+      enabled: true,
+    },
+    {
+      id: 'rule-ecommerce',
+      label: 'E-commerce',
+      keywords: 'ecommerce, e-commerce, shopify, store, orders, products, online shop',
+      reply:
+        'I support **Shopify & e-commerce** stores with customer service (email/SMS), order follow-ups, admin tracking, and social media management.',
+      openForm: false,
+      enabled: true,
+    },
+    {
+      id: 'rule-social',
+      label: 'Social Media',
+      keywords: 'social media, instagram, facebook, tiktok, content, posting, meta business',
+      reply:
+        'I manage **Social Media** using Meta Business Suite and Canva—handling content scheduling, graphics, and community engagement to keep your brand active.',
+      openForm: false,
+      enabled: true,
+    },
+    {
+      id: 'rule-communication',
+      label: 'Communication',
+      keywords: 'english, fluent, language, communication, spoken, written, accent',
+      reply:
+        'I have strong **written and spoken English** skills, with 5+ years handling US and international client emails, phone calls, SMS follow-ups, and executive coordination.',
+      openForm: false,
+      enabled: true,
+    },
+    {
+      id: 'rule-resume-setup',
+      label: 'Resume & Setup',
+      keywords: 'resume, cv, pdf, laptop, internet, wifi, wfh, home office, backup, equipment',
+      reply:
+        'You can view my interactive **Resume Sheet** or download the PDF from the button at the top of the page. I also work from a dedicated home office with a reliable laptop and backup internet.',
+      openForm: false,
+      enabled: true,
+    },
+    {
+      id: 'rule-how-are-you',
+      label: 'How Are You',
+      keywords: "how are you, how are u, how's it going, how is your day, how's your day, doing today, what's up, how do you do",
+      reply:
+        "I'm doing great, thank you for asking! 😊 How is your day going? Let me know how I can help with your VA or business needs.",
+      openForm: false,
+      enabled: true,
+    },
+    {
+      id: 'rule-nice-to-meet',
+      label: 'Nice to Meet You',
+      keywords: 'nice to meet you, pleasure to meet, glad to meet, good to meet',
+      reply:
+        "Nice to meet you too! 😊 I'm Jelian Grace, a General Virtual Assistant with 5+ years of experience. What brings you here today?",
+      openForm: false,
+      enabled: true,
+    },
+    {
+      id: 'rule-bot-check',
+      label: 'Bot or Real Person',
+      keywords: 'are you a bot, are you ai, real person, human, chatbot, automated, robot',
+      reply:
+        "I'm Jelian Grace's automated chat assistant! I can answer questions about my services, tools, and experience right away—or you can send a direct message below and I'll reply personally.",
+      openForm: false,
+      enabled: true,
+    },
+    {
+      id: 'rule-quick-question',
+      label: 'Can I Ask a Question',
+      keywords: 'can i ask, have a question, quick question, question for you, may i ask',
+      reply:
+        'Of course! Go ahead and ask me anything—about my services, tools, rates, availability, or past experience.',
+      openForm: false,
+      enabled: true,
+    },
+    {
+      id: 'rule-about-me',
+      label: 'About Me',
+      keywords: 'who are you, about you, about yourself, tell me about yourself, introduce yourself, bio',
+      reply:
+        "I'm **Jelian Grace Dela Cruz**, a detail-oriented General Virtual Assistant with 5+ years of experience in admin support, customer service, CRM management, lead generation, and social media!",
+      openForm: false,
+      enabled: true,
+    },
+    {
+      id: 'rule-online-status',
+      label: 'Online Status',
+      keywords: 'are you online, are you there, anyone there, free right now, anybody there',
+      reply:
+        "Yes, I'm right here! 👋 Feel free to ask a question or leave a quick message below and I'll get back to you promptly.",
+      openForm: false,
+      enabled: true,
+    },
+    {
+      id: 'rule-thanks',
+      label: 'Thank You',
+      keywords: 'thank you, thanks, ty, appreciate it, very helpful, awesome, great help',
+      reply:
+        "You're very welcome! 😊 Let me know if you need anything else, or send me a direct message anytime.",
+      openForm: false,
       enabled: true,
     },
   ],
