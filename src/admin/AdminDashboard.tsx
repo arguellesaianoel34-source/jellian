@@ -9,6 +9,7 @@ import {
   Calendar,
   Check,
   CheckCheck,
+  ChevronDown,
   Copy,
   Cpu,
   Database,
@@ -2034,6 +2035,10 @@ function ChatLogsPanel({
   const [confirmClear, setConfirmClear] = useState(false)
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({})
   const [sendingSession, setSendingSession] = useState<string | null>(null)
+  const [openSessions, setOpenSessions] = useState<Record<string, boolean>>({})
+
+  const toggleSession = (sessionId: string) =>
+    setOpenSessions((prev) => ({ ...prev, [sessionId]: !prev[sessionId] }))
 
   // Unique matched rules for the filter pills
   const uniqueRules = useMemo(() => {
@@ -2142,6 +2147,10 @@ function ChatLogsPanel({
                 first.device_type === 'Tablet' ? <Monitor size={12} /> :
                 <Monitor size={12} />
 
+              const isOpen = Boolean(openSessions[sessionId])
+              const previewText =
+                first.visitor_message || first.bot_reply || 'Chat conversation'
+
               return (
                 <motion.section
                   key={sessionId}
@@ -2151,10 +2160,17 @@ function ChatLogsPanel({
                   exit={{ opacity: 0, x: -12 }}
                   className="rounded-2xl border border-line bg-surface overflow-hidden"
                 >
-                  {/* Session header */}
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line bg-bg/50 px-5 py-3">
-                    <div className="flex flex-col gap-1.5 min-w-0">
-                      {/* Row 1: session ID + count + time */}
+                  {/* Collapsible session header */}
+                  <button
+                    type="button"
+                    onClick={() => toggleSession(sessionId)}
+                    aria-expanded={isOpen}
+                    className={`flex w-full items-center justify-between gap-3 bg-bg/50 px-5 py-3 text-left transition-colors hover:bg-bg ${
+                      isOpen ? 'border-b border-line' : ''
+                    }`}
+                  >
+                    <div className="flex flex-col gap-1 min-w-0 flex-1">
+                      {/* Row 1: session ID + count + time + preview */}
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="rounded-md bg-brand/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-brand">
                           {sessionId.slice(-10)}
@@ -2163,11 +2179,16 @@ function ChatLogsPanel({
                           {logs.length} message{logs.length !== 1 ? 's' : ''}
                         </span>
                         <span className="text-xs text-ink-dim/60">
-                          {formatDate(logs[logs.length - 1].created_at)}
+                          {formatDate(logs[0].created_at)}
                         </span>
+                        {!isOpen && (
+                          <span className="truncate text-xs text-ink-dim max-w-md">
+                            — &ldquo;{previewText}&rdquo;
+                          </span>
+                        )}
                       </div>
 
-                      {/* Row 2: IP + location */}
+                      {/* Row 2: IP + location + device */}
                       <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-dim">
                         {first.ip_address && (
                           <span className="flex items-center gap-1">
@@ -2181,29 +2202,28 @@ function ChatLogsPanel({
                             {locationStr}
                           </span>
                         )}
-                        {first.timezone && (
-                          <span className="text-ink-dim/50">{first.timezone}</span>
-                        )}
-                      </div>
-
-                      {/* Row 3: device + browser + OS + screen */}
-                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-dim">
                         {first.device_type && (
                           <span className="flex items-center gap-1">
                             {deviceIcon}
                             {first.device_type}
+                            {first.browser ? ` · ${first.browser}` : ''}
+                            {first.os ? ` · ${first.os}` : ''}
                           </span>
-                        )}
-                        {first.browser && <span>{first.browser}</span>}
-                        {first.os && <span>{first.os}</span>}
-                        {first.screen_size && (
-                          <span className="text-ink-dim/50">{first.screen_size}</span>
                         )}
                       </div>
                     </div>
-                  </div>
 
-                  {/* Messages in this session (chronological order) */}
+                    <ChevronDown
+                      size={17}
+                      className={`shrink-0 text-ink-dim transition-transform duration-200 ${
+                        isOpen ? 'rotate-180 text-brand' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {isOpen && (
+                    <>
+                      {/* Messages in this session (chronological order) */}
                   <div className="divide-y divide-line">
                     {[...logs].reverse().map((log) => {
                       const isAdminReply = log.matched_rule === 'admin_reply'
@@ -2297,6 +2317,8 @@ function ChatLogsPanel({
                       {sendingSession === sessionId ? 'Sending…' : 'Send'}
                     </button>
                   </form>
+                    </>
+                  )}
                 </motion.section>
               )
             })}
