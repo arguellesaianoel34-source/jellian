@@ -9,6 +9,7 @@ import {
   Copy,
   DollarSign,
   ExternalLink,
+  Eye,
   Mail,
   Plus,
   Save,
@@ -527,6 +528,7 @@ export function BusinessOpsPanel({
   tasks,
   invoices,
   onAddClient,
+  onUpdateClient,
   onDeleteClient,
   onAddTask,
   onToggleTask,
@@ -539,6 +541,10 @@ export function BusinessOpsPanel({
   tasks: VaTaskRow[]
   invoices: InvoiceRow[]
   onAddClient: (c: Omit<ClientRow, 'id' | 'created_at'>) => Promise<void>
+  onUpdateClient: (
+    id: string,
+    patch: Partial<Pick<ClientRow, 'status' | 'rate' | 'notes' | 'company' | 'email'>>,
+  ) => Promise<void>
   onDeleteClient: (id: string) => Promise<void>
   onAddTask: (t: Omit<VaTaskRow, 'id' | 'created_at'>) => Promise<void>
   onToggleTask: (id: string, completed: boolean) => Promise<void>
@@ -549,11 +555,15 @@ export function BusinessOpsPanel({
 }) {
   const [subTab, setSubTab] = useState<OpsSubTab>('clients')
 
-  // Client form state
+  // Client form & detail modal state
   const [cName, setCName] = useState('')
   const [cCompany, setCCompany] = useState('')
   const [cEmail, setCEmail] = useState('')
   const [cRate, setCRate] = useState('')
+  const [selectedClient, setSelectedClient] = useState<ClientRow | null>(null)
+  const [clientNotesDraft, setClientNotesDraft] = useState('')
+  const [clientRateDraft, setClientRateDraft] = useState('')
+  const [savingClient, setSavingClient] = useState(false)
 
   // Task form state
   const [tTitle, setTTitle] = useState('')
@@ -672,23 +682,58 @@ export function BusinessOpsPanel({
               <div className="divide-y divide-line">
                 {clients.map((c) => (
                   <div key={c.id} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-                    <div>
-                      <p className="text-sm font-semibold text-ink">
-                        {c.name}{' '}
-                        {c.company && <span className="font-normal text-ink-dim">· {c.company}</span>}
-                      </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedClient(c)
+                        setClientNotesDraft(c.notes || '')
+                        setClientRateDraft(c.rate || '')
+                      }}
+                      className="min-w-0 flex-1 text-left transition-opacity hover:opacity-80"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold text-ink">
+                          {c.name}{' '}
+                          {c.company && <span className="font-normal text-ink-dim">· {c.company}</span>}
+                        </p>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${
+                            c.status === 'active'
+                              ? 'bg-emerald-500/15 text-emerald-500'
+                              : c.status === 'paused'
+                                ? 'bg-amber-500/15 text-amber-500'
+                                : 'bg-line text-ink-dim'
+                          }`}
+                        >
+                          {c.status}
+                        </span>
+                      </div>
                       <p className="text-xs text-ink-dim">
                         {c.email || 'No email'} {c.rate ? `• ${c.rate}` : ''}
                       </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void onDeleteClient(c.id)}
-                      className="text-ink-dim hover:text-red-500"
-                      aria-label="Delete client"
-                    >
-                      <Trash2 size={14} />
                     </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedClient(c)
+                          setClientNotesDraft(c.notes || '')
+                          setClientRateDraft(c.rate || '')
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-line px-3 py-1 text-xs font-medium text-ink-dim transition-colors hover:border-brand hover:text-ink"
+                      >
+                        <Eye size={13} />
+                        Details
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void onDeleteClient(c.id)}
+                        className="p-1 text-ink-dim hover:text-red-500"
+                        aria-label="Delete client"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -911,6 +956,177 @@ export function BusinessOpsPanel({
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Client Details Modal */}
+      {selectedClient && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-xs"
+          onClick={() => setSelectedClient(null)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-start justify-between border-b border-line pb-3">
+              <div>
+                <h3 className="font-display text-lg text-ink">{selectedClient.name}</h3>
+                <p className="text-xs text-ink-dim">
+                  {selectedClient.company || 'Independent Client'} • Added{' '}
+                  {new Date(selectedClient.created_at).toLocaleDateString()}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedClient(null)}
+                aria-label="Close client details"
+                className="rounded-full p-1.5 text-ink-dim hover:bg-bg hover:text-ink"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Client Info & Editable Status / Rate / Notes */}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-line bg-bg/50 p-3">
+                <p className="text-[11px] font-medium text-ink-dim">Email</p>
+                {selectedClient.email ? (
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-medium text-ink">
+                      {selectedClient.email}
+                    </span>
+                    <a
+                      href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+                        selectedClient.email,
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="shrink-0 text-[11px] font-semibold text-brand hover:underline"
+                    >
+                      Email →
+                    </a>
+                  </div>
+                ) : (
+                  <p className="mt-1 text-xs text-ink-dim">No email provided</p>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-line bg-bg/50 p-3">
+                <label className="block text-[11px] font-medium text-ink-dim">Status</label>
+                <select
+                  value={selectedClient.status}
+                  onChange={async (e) => {
+                    const nextStatus = e.target.value as ClientRow['status']
+                    setSelectedClient({ ...selectedClient, status: nextStatus })
+                    await onUpdateClient(selectedClient.id, { status: nextStatus })
+                  }}
+                  className="mt-1 w-full rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink outline-none focus:border-brand"
+                >
+                  <option value="active">Active</option>
+                  <option value="paused">Paused</option>
+                  <option value="completed">Completed</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-col gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-ink-dim">Rate / Retainer</label>
+                <input
+                  type="text"
+                  value={clientRateDraft}
+                  onChange={(e) => setClientRateDraft(e.target.value)}
+                  placeholder="e.g. $15/hr or $1,200/mo"
+                  className={field}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-ink-dim">Client Notes</label>
+                <textarea
+                  rows={3}
+                  value={clientNotesDraft}
+                  onChange={(e) => setClientNotesDraft(e.target.value)}
+                  placeholder="Preferences, tools, timezone, SOP links…"
+                  className={field}
+                />
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={savingClient}
+                  onClick={async () => {
+                    setSavingClient(true)
+                    await onUpdateClient(selectedClient.id, {
+                      rate: clientRateDraft.trim(),
+                      notes: clientNotesDraft.trim(),
+                    })
+                    setSelectedClient({
+                      ...selectedClient,
+                      rate: clientRateDraft.trim(),
+                      notes: clientNotesDraft.trim(),
+                    })
+                    setSavingClient(false)
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-brand px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-2 disabled:opacity-60"
+                >
+                  <Save size={13} />
+                  {savingClient ? 'Saving…' : 'Save Details'}
+                </button>
+              </div>
+            </div>
+
+            {/* Linked Tasks & Invoices */}
+            {(() => {
+              const matchName = (val: string) =>
+                val.trim().toLowerCase() === selectedClient.name.trim().toLowerCase() ||
+                (selectedClient.company &&
+                  val.trim().toLowerCase() === selectedClient.company.trim().toLowerCase())
+              const linkedTasks = tasks.filter((t) => matchName(t.client_name))
+              const linkedInvoices = invoices.filter((i) => matchName(i.client_name))
+              return (
+                <div className="mt-5 grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
+                  <div>
+                    <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-dim">
+                      Linked Tasks ({linkedTasks.length})
+                    </h4>
+                    {linkedTasks.length === 0 ? (
+                      <p className="text-xs text-ink-dim">No tasks linked to this client.</p>
+                    ) : (
+                      <ul className="flex flex-col gap-1.5">
+                        {linkedTasks.map((t) => (
+                          <li key={t.id} className="text-xs text-ink">
+                            <span className={t.completed ? 'line-through text-ink-dim' : ''}>
+                              • {t.title}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  <div>
+                    <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-dim">
+                      Linked Invoices ({linkedInvoices.length})
+                    </h4>
+                    {linkedInvoices.length === 0 ? (
+                      <p className="text-xs text-ink-dim">No invoices linked to this client.</p>
+                    ) : (
+                      <ul className="flex flex-col gap-1.5">
+                        {linkedInvoices.map((inv) => (
+                          <li key={inv.id} className="flex items-center justify-between text-xs text-ink">
+                            <span>{inv.invoice_number}</span>
+                            <span className="font-mono">
+                              ${Number(inv.amount).toLocaleString()} ({inv.status})
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              )
+            })()}
           </div>
         </div>
       )}

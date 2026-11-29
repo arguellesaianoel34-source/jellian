@@ -628,6 +628,16 @@ export function AdminDashboard({ session }: { session: Session }) {
                   window.localStorage.setItem('portfolio_clients_v1', JSON.stringify(next))
                 } catch {}
               }}
+              onUpdateClient={async (id, patch) => {
+                const next = clients.map((c) => (c.id === id ? { ...c, ...patch } : c))
+                setClients(next)
+                try {
+                  window.localStorage.setItem('portfolio_clients_v1', JSON.stringify(next))
+                } catch {}
+                if (supabase && !id.startsWith('local-')) {
+                  await supabase.from('clients').update(patch).eq('id', id)
+                }
+              }}
               onDeleteClient={async (id) => {
                 const next = clients.filter((c) => c.id !== id)
                 setClients(next)
