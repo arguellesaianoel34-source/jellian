@@ -175,6 +175,23 @@ $$;
 
 grant execute on function public.get_admin_replies(text) to anon, authenticated;
 
+-- Enable Supabase Realtime for live updates (safe if already enabled)
+do $$
+begin
+  alter publication supabase_realtime add table public.chat_logs;
+exception when duplicate_object then null;
+end $$;
+do $$
+begin
+  alter publication supabase_realtime add table public.messages;
+exception when duplicate_object then null;
+end $$;
+do $$
+begin
+  alter publication supabase_realtime add table public.reviews;
+exception when duplicate_object then null;
+end $$;
+
 -- ============================================================================
 --  Optional: seed a few approved reviews so the section isn't empty
 -- ============================================================================

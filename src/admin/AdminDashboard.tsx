@@ -72,9 +72,9 @@ export function AdminDashboard({ session }: { session: Session }) {
   const [chatLogsSupabaseError, setChatLogsSupabaseError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!supabase) return
-    setLoading(true)
+    if (!silent) setLoading(true)
     const [rv, ms, sc, ca, cl] = await Promise.all([
       supabase.from('reviews').select('*').order('created_at', { ascending: false }),
       supabase.from('messages').select('*').order('created_at', { ascending: false }),
@@ -131,11 +131,51 @@ export function AdminDashboard({ session }: { session: Session }) {
       setChatAutomation(mergedAuto)
       setCachedChatAutomation(mergedAuto)
     }
-    setLoading(false)
+    if (!silent) setLoading(false)
   }, [])
 
   useEffect(() => {
-    load()
+    void load(false)
+  }, [load])
+
+  // Real-time sync: Supabase Realtime + same-browser storage events + silent 5s fallback poll
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'portfolio_chat_logs_v1') void load(true)
+    }
+    window.addEventListener('storage', onStorage)
+
+    const client = supabase
+    const channel = client
+      ? client
+          .channel('admin-realtime')
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'chat_logs' },
+            () => void load(true),
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'messages' },
+            () => void load(true),
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'reviews' },
+            () => void load(true),
+          )
+          .subscribe()
+      : null
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void load(true)
+    }, 5000)
+
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      window.clearInterval(timer)
+      if (client && channel) void client.removeChannel(channel)
+    }
   }, [load])
 
   // ----- Review actions -----
@@ -301,7 +341,7 @@ export function AdminDashboard({ session }: { session: Session }) {
       <div className="flex flex-col gap-2 border-t border-line pt-4">
         <button
           type="button"
-          onClick={load}
+          onClick={() => void load(false)}
           className="flex w-full items-center gap-2.5 rounded-xl border border-line px-3.5 py-2.5 text-sm font-medium text-ink-dim transition-colors hover:border-brand hover:text-ink"
         >
           <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> Refresh data
@@ -373,7 +413,7 @@ export function AdminDashboard({ session }: { session: Session }) {
           </div>
           <button
             type="button"
-            onClick={load}
+            onClick={() => void load(false)}
             aria-label="Refresh"
             className="rounded-full border border-line p-2 text-ink-dim hover:border-brand hover:text-ink"
           >

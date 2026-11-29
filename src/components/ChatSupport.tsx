@@ -254,10 +254,39 @@ export function ChatSupport() {
     }
 
     void syncAdminReplies()
-    const timer = window.setInterval(() => void syncAdminReplies(), 8000)
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'portfolio_chat_logs_v1') void syncAdminReplies()
+    }
+    window.addEventListener('storage', onStorage)
+
+    const client = isSupabaseConfigured ? supabase : null
+    const sid = sessionIdRef.current
+    const channel = client
+      ? client
+          .channel(`chat-replies-${sid}`)
+          .on(
+            'postgres_changes',
+            {
+              event: 'INSERT',
+              schema: 'public',
+              table: 'chat_logs',
+              filter: `session_id=eq.${sid}`,
+            },
+            () => void syncAdminReplies(),
+          )
+          .subscribe()
+      : null
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void syncAdminReplies()
+    }, 3000)
+
     return () => {
       active = false
+      window.removeEventListener('storage', onStorage)
       window.clearInterval(timer)
+      if (client && channel) void client.removeChannel(channel)
     }
   }, [open])
 
