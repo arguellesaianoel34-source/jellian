@@ -159,6 +159,22 @@ create policy "chat_logs admin delete"
   to authenticated
   using (true);
 
+-- Allow visitors to fetch admin replies for their own session_id only
+create or replace function public.get_admin_replies(p_session_id text)
+returns table (id uuid, bot_reply text, created_at timestamptz)
+language sql
+security definer
+set search_path = public
+as $$
+  select id, bot_reply, created_at
+  from public.chat_logs
+  where session_id = p_session_id
+    and matched_rule = 'admin_reply'
+  order by created_at asc;
+$$;
+
+grant execute on function public.get_admin_replies(text) to anon, authenticated;
+
 -- ============================================================================
 --  Optional: seed a few approved reviews so the section isn't empty
 -- ============================================================================

@@ -27,6 +27,7 @@ import {
   RotateCcw,
   Save,
   Search,
+  Send,
   Smartphone,
   Star,
   Trash2,
@@ -426,6 +427,45 @@ export function AdminDashboard({ session }: { session: Session }) {
             <ChatLogsPanel
               chatLogs={chatLogs}
               supabaseError={chatLogsSupabaseError}
+              onReply={async (sessionId, replyText) => {
+                const trimmed = replyText.trim().slice(0, 2000)
+                if (!trimmed) return
+                const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+                let savedRow: ChatLogRow = {
+                  id: localId,
+                  session_id: sessionId,
+                  visitor_message: '',
+                  bot_reply: trimmed,
+                  matched_rule: 'admin_reply',
+                  created_at: new Date().toISOString(),
+                }
+                if (supabase) {
+                  try {
+                    const { data, error } = await supabase
+                      .from('chat_logs')
+                      .insert({
+                        session_id: sessionId,
+                        visitor_message: '',
+                        bot_reply: trimmed,
+                        matched_rule: 'admin_reply',
+                      })
+                      .select()
+                      .single()
+                    if (!error && data) {
+                      savedRow = data as ChatLogRow
+                    }
+                  } catch (err) {
+                    console.warn('Could not send reply to Supabase:', err)
+                  }
+                }
+                setChatLogs((prev) => [savedRow, ...prev])
+                try {
+                  const raw = window.localStorage.getItem('portfolio_chat_logs_v1')
+                  const list: ChatLogRow[] = raw ? JSON.parse(raw) : []
+                  list.unshift(savedRow)
+                  window.localStorage.setItem('portfolio_chat_logs_v1', JSON.stringify(list.slice(0, 200)))
+                } catch {}
+              }}
               onDelete={async (id) => {
                 if (supabase && !id.startsWith('local-')) {
                   try {
@@ -1424,17 +1464,21 @@ function AutomationPanel({
 function ChatLogsPanel({
   chatLogs,
   supabaseError,
+  onReply,
   onDelete,
   onDeleteAll,
 }: {
   chatLogs: ChatLogRow[]
   supabaseError: string | null
+  onReply: (sessionId: string, replyText: string) => Promise<void>
   onDelete: (id: string) => Promise<void>
   onDeleteAll: () => Promise<void>
 }) {
   const [query, setQuery] = useState('')
   const [ruleFilter, setRuleFilter] = useState('all')
   const [confirmClear, setConfirmClear] = useState(false)
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({})
+  const [sendingSession, setSendingSession] = useState<string | null>(null)
 
   // Unique matched rules for the filter pills
   const uniqueRules = useMemo(() => {
@@ -1604,43 +1648,94 @@ function ChatLogsPanel({
                     </div>
                   </div>
 
-                  {/* Messages in this session */}
+                  {/* Messages in this session (chronological order) */}
                   <div className="divide-y divide-line">
-                    {logs.map((log) => (
-                      <div key={log.id} className="px-5 py-4">
-                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            {log.matched_rule && (
-                              <span className="rounded-full bg-brand/10 px-2.5 py-0.5 text-[11px] font-semibold text-brand">
-                                {log.matched_rule}
-                              </span>
-                            )}
-                            <span className="text-[11px] text-ink-dim">{formatDate(log.created_at)}</span>
+                    {[...logs].reverse().map((log) => {
+                      const isAdminReply = log.matched_rule === 'admin_reply'
+                      return (
+                        <div key={log.id} className="px-5 py-4">
+                          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              {isAdminReply ? (
+                                <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-400">
+                                  Admin Reply
+                                </span>
+                              ) : log.matched_rule ? (
+                                <span className="rounded-full bg-brand/10 px-2.5 py-0.5 text-[11px] font-semibold text-brand">
+                                  {log.matched_rule}
+                                </span>
+                              ) : null}
+                              <span className="text-[11px] text-ink-dim">{formatDate(log.created_at)}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => onDelete(log.id)}
+                              aria-label="Delete this log"
+                              className="text-ink-dim/50 transition-colors hover:text-red-500"
+                            >
+                              <Trash2 size={13} />
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => onDelete(log.id)}
-                            aria-label="Delete this log"
-                            className="text-ink-dim/50 transition-colors hover:text-red-500"
-                          >
-                            <Trash2 size={13} />
-                          </button>
+                          {/* Visitor bubble (hidden for admin-only replies) */}
+                          {!isAdminReply && log.visitor_message && (
+                            <div className="mb-2 flex justify-end">
+                              <p className="max-w-[80%] rounded-2xl rounded-br-sm bg-brand px-4 py-2.5 text-sm text-white">
+                                {log.visitor_message}
+                              </p>
+                            </div>
+                          )}
+                          {/* Bot or Admin reply bubble */}
+                          <div className="flex justify-start">
+                            <p
+                              className={`max-w-[80%] whitespace-pre-line rounded-2xl rounded-bl-sm px-4 py-2.5 text-sm ${
+                                isAdminReply
+                                  ? 'border border-emerald-500/30 bg-emerald-500/10 text-ink'
+                                  : 'bg-bg text-ink-dim'
+                              }`}
+                            >
+                              {log.bot_reply}
+                            </p>
+                          </div>
                         </div>
-                        {/* Visitor bubble */}
-                        <div className="mb-2 flex justify-end">
-                          <p className="max-w-[80%] rounded-2xl rounded-br-sm bg-brand px-4 py-2.5 text-sm text-white">
-                            {log.visitor_message}
-                          </p>
-                        </div>
-                        {/* Bot reply bubble */}
-                        <div className="flex justify-start">
-                          <p className="max-w-[80%] whitespace-pre-line rounded-2xl rounded-bl-sm bg-bg px-4 py-2.5 text-sm text-ink-dim">
-                            {log.bot_reply}
-                          </p>
-                        </div>
-                      </div>
-                    ))}
+                      )
+                    })}
                   </div>
+
+                  {/* Inline reply composer */}
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault()
+                      const draft = (replyDrafts[sessionId] ?? '').trim()
+                      if (!draft || sendingSession === sessionId) return
+                      setSendingSession(sessionId)
+                      try {
+                        await onReply(sessionId, draft)
+                        setReplyDrafts((prev) => ({ ...prev, [sessionId]: '' }))
+                      } finally {
+                        setSendingSession(null)
+                      }
+                    }}
+                    className="flex items-center gap-2 border-t border-line bg-bg/40 px-5 py-3"
+                  >
+                    <input
+                      type="text"
+                      value={replyDrafts[sessionId] ?? ''}
+                      onChange={(e) =>
+                        setReplyDrafts((prev) => ({ ...prev, [sessionId]: e.target.value }))
+                      }
+                      placeholder="Reply to this chat…"
+                      maxLength={2000}
+                      className="min-w-0 flex-1 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-dim/50 outline-none focus:border-brand focus:ring-2 focus:ring-brand/15"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!(replyDrafts[sessionId] ?? '').trim() || sendingSession === sessionId}
+                      className="flex shrink-0 items-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+                    >
+                      <Send size={13} />
+                      {sendingSession === sessionId ? 'Sending…' : 'Send'}
+                    </button>
+                  </form>
                 </motion.section>
               )
             })}

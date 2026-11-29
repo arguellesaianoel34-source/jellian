@@ -206,6 +206,61 @@ export function ChatSupport() {
     if (open) setTimeout(() => inputRef.current?.focus(), 200)
   }, [open])
 
+  // Poll for live admin replies for this session when chat is open
+  useEffect(() => {
+    if (!open) return
+    let active = true
+
+    const syncAdminReplies = async () => {
+      const sid = sessionIdRef.current
+      const found: Array<{ id: string; text: string }> = []
+
+      // 1. Check localStorage backup (same-browser testing / offline fallback)
+      try {
+        const raw = window.localStorage.getItem('portfolio_chat_logs_v1')
+        if (raw) {
+          const list: ChatLogRow[] = JSON.parse(raw)
+          list
+            .filter((r) => r.session_id === sid && r.matched_rule === 'admin_reply' && r.bot_reply)
+            .reverse()
+            .forEach((r) => found.push({ id: `admin-${r.id}`, text: r.bot_reply }))
+        }
+      } catch {}
+
+      // 2. Check Supabase RPC if configured
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const { data, error } = await supabase.rpc('get_admin_replies', { p_session_id: sid })
+          if (!error && Array.isArray(data)) {
+            data.forEach((r: { id: string; bot_reply: string }) => {
+              if (r.bot_reply && !found.some((f) => f.id === `admin-${r.id}`)) {
+                found.push({ id: `admin-${r.id}`, text: r.bot_reply })
+              }
+            })
+          }
+        } catch {}
+      }
+
+      if (!active || found.length === 0) return
+      setMessages((prev) => {
+        const existingIds = new Set(prev.map((m) => m.id))
+        const incoming = found.filter((f) => !existingIds.has(f.id))
+        if (incoming.length === 0) return prev
+        return [
+          ...prev,
+          ...incoming.map((f) => ({ id: f.id, sender: 'assistant' as const, text: f.text })),
+        ]
+      })
+    }
+
+    void syncAdminReplies()
+    const timer = window.setInterval(() => void syncAdminReplies(), 8000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [open])
+
   const sendPrompt = (text: string) => {
     const trimmed = text.trim()
     if (!trimmed || thinking) return
@@ -432,6 +487,11 @@ export function ChatSupport() {
                       : 'self-start rounded-bl-sm border border-line bg-surface text-ink'
                   }`}
                 >
+                  {m.id.startsWith('admin-') && (
+                    <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-brand">
+                      {liveProfile.firstName} · Live Reply
+                    </span>
+                  )}
                   {m.sender === 'assistant' ? <RichText text={m.text} /> : m.text}
                 </motion.div>
               ))}
