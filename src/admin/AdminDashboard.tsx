@@ -33,7 +33,7 @@ import {
   X,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { supabase, type MessageRow, type ReviewRow } from '../lib/supabase'
+import { supabase, type ChatLogRow, type MessageRow, type ReviewRow } from '../lib/supabase'
 import {
   defaultChatAutomation,
   defaultEditableProfile,
@@ -48,25 +48,6 @@ import { profile } from '../data/content'
 type Tab = 'dashboard' | 'reviews' | 'messages' | 'content' | 'automation' | 'chatlogs' | 'account'
 type ReviewFilter = 'all' | 'pending' | 'approved'
 type MessageFilter = 'all' | 'unread' | 'read'
-
-interface ChatLogRow {
-  id: string
-  session_id: string
-  visitor_message: string
-  bot_reply: string
-  matched_rule: string | null
-  created_at: string
-  // Visitor device & location
-  ip_address: string | null
-  city: string | null
-  region: string | null
-  country: string | null
-  timezone: string | null
-  device_type: string | null
-  browser: string | null
-  os: string | null
-  screen_size: string | null
-}
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString(undefined, {
@@ -87,6 +68,7 @@ export function AdminDashboard({ session }: { session: Session }) {
   const [chatAutomation, setChatAutomation] =
     useState<EditableChatAutomation>(defaultChatAutomation)
   const [chatLogs, setChatLogs] = useState<ChatLogRow[]>([])
+  const [chatLogsSupabaseError, setChatLogsSupabaseError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
   const load = useCallback(async () => {
@@ -105,7 +87,36 @@ export function AdminDashboard({ session }: { session: Session }) {
     ])
     if (rv.data) setReviews(rv.data)
     if (ms.data) setMessages(ms.data)
-    if (cl.data) setChatLogs(cl.data as ChatLogRow[])
+
+    const supaLogs = (cl.data as ChatLogRow[]) || []
+    if (cl.error) {
+      console.warn('Supabase chat_logs query notice:', cl.error.message)
+      setChatLogsSupabaseError(cl.error.message)
+    } else {
+      setChatLogsSupabaseError(null)
+    }
+
+    let localLogs: ChatLogRow[] = []
+    try {
+      const raw = window.localStorage.getItem('portfolio_chat_logs_v1')
+      if (raw) localLogs = JSON.parse(raw)
+    } catch {
+      // ignore
+    }
+
+    // Merge Supabase and local backup logs (deduplicating by session and timestamp/message)
+    const combined = [...supaLogs]
+    const seen = new Set(supaLogs.map((l) => `${l.session_id}_${l.visitor_message}_${l.created_at}`))
+    for (const loc of localLogs) {
+      const key = `${loc.session_id}_${loc.visitor_message}_${loc.created_at}`
+      if (!seen.has(key)) {
+        combined.push(loc)
+        seen.add(key)
+      }
+    }
+    combined.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    setChatLogs(combined)
+
     if (sc.data?.value && typeof sc.data.value === 'object') {
       const merged = { ...defaultEditableProfile, ...(sc.data.value as Partial<EditableProfile>) }
       setSiteProfile(merged)
@@ -414,15 +425,39 @@ export function AdminDashboard({ session }: { session: Session }) {
           ) : tab === 'chatlogs' ? (
             <ChatLogsPanel
               chatLogs={chatLogs}
+              supabaseError={chatLogsSupabaseError}
               onDelete={async (id) => {
-                if (!supabase) return
-                await supabase.from('chat_logs').delete().eq('id', id)
+                if (supabase && !id.startsWith('local-')) {
+                  try {
+                    await supabase.from('chat_logs').delete().eq('id', id)
+                  } catch (err) {
+                    console.warn('Could not delete from Supabase:', err)
+                  }
+                }
                 setChatLogs((prev) => prev.filter((c) => c.id !== id))
+                try {
+                  const raw = window.localStorage.getItem('portfolio_chat_logs_v1')
+                  if (raw) {
+                    const list: ChatLogRow[] = JSON.parse(raw)
+                    window.localStorage.setItem(
+                      'portfolio_chat_logs_v1',
+                      JSON.stringify(list.filter((c) => c.id !== id)),
+                    )
+                  }
+                } catch {}
               }}
               onDeleteAll={async () => {
-                if (!supabase) return
-                await supabase.from('chat_logs').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+                if (supabase) {
+                  try {
+                    await supabase.from('chat_logs').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+                  } catch (err) {
+                    console.warn('Could not clear Supabase chat_logs:', err)
+                  }
+                }
                 setChatLogs([])
+                try {
+                  window.localStorage.removeItem('portfolio_chat_logs_v1')
+                } catch {}
               }}
             />
           ) : (
@@ -1388,10 +1423,12 @@ function AutomationPanel({
 // ----- Dedicated chat logs panel -----
 function ChatLogsPanel({
   chatLogs,
+  supabaseError,
   onDelete,
   onDeleteAll,
 }: {
   chatLogs: ChatLogRow[]
+  supabaseError: string | null
   onDelete: (id: string) => Promise<void>
   onDeleteAll: () => Promise<void>
 }) {
@@ -1430,6 +1467,11 @@ function ChatLogsPanel({
 
   return (
     <div className="flex flex-col gap-5">
+      {supabaseError && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-300">
+          Supabase chat_logs notice: {supabaseError} (Showing locally saved chat logs in the meantime.)
+        </div>
+      )}
       {/* Header toolbar */}
       <div className="rounded-2xl border border-line bg-surface p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">

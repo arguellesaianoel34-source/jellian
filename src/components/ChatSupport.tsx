@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { RotateCcw, Send, Sparkles, X } from 'lucide-react'
 import { runChatAutomation } from '../lib/chatAutomation'
-import { isSupabaseConfigured, supabase } from '../lib/supabase'
+import { isSupabaseConfigured, supabase, type ChatLogRow } from '../lib/supabase'
 import { useChatAutomationConfig, useSiteProfile } from '../lib/useSiteContent'
 
 interface ChatMessage {
@@ -228,18 +228,63 @@ export function ChatSupport() {
       if (reply.suggestedPrompts?.length) setPrompts(reply.suggestedPrompts)
       if (reply.openForm) setShowContactForm(true)
 
-      // Store chat turn in Supabase if configured (non-blocking)
+      // Prepare log record
+      const logEntry: ChatLogRow = {
+        id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        session_id: sessionIdRef.current,
+        visitor_message: trimmed.slice(0, 500),
+        bot_reply: reply.text.slice(0, 2000),
+        matched_rule: reply.matchedRule ?? null,
+        created_at: new Date().toISOString(),
+        ip_address: visitorInfoRef.current?.ip_address ?? null,
+        city: visitorInfoRef.current?.city ?? null,
+        region: visitorInfoRef.current?.region ?? null,
+        country: visitorInfoRef.current?.country ?? null,
+        timezone: visitorInfoRef.current?.timezone ?? null,
+        device_type: visitorInfoRef.current?.device_type ?? null,
+        browser: visitorInfoRef.current?.browser ?? null,
+        os: visitorInfoRef.current?.os ?? null,
+        screen_size: visitorInfoRef.current?.screen_size ?? null,
+      }
+
+      // 1. Immediately store to browser localStorage backup list
+      try {
+        const raw = window.localStorage.getItem('portfolio_chat_logs_v1')
+        const existing: ChatLogRow[] = raw ? JSON.parse(raw) : []
+        existing.unshift(logEntry)
+        window.localStorage.setItem('portfolio_chat_logs_v1', JSON.stringify(existing.slice(0, 200)))
+      } catch (err) {
+        console.warn('Could not save chat log to localStorage backup:', err)
+      }
+
+      // 2. Persist to Supabase if configured (non-blocking, with fallback)
       if (isSupabaseConfigured && supabase) {
-        void supabase
-          .from('chat_logs')
-          .insert({
-            session_id: sessionIdRef.current,
-            visitor_message: trimmed.slice(0, 500),
-            bot_reply: reply.text.slice(0, 2000),
-            matched_rule: reply.matchedRule ?? null,
-            ...(visitorInfoRef.current ?? {}),
-          })
-          .then(() => undefined, () => undefined)
+        const client = supabase
+        const corePayload = {
+          session_id: logEntry.session_id,
+          visitor_message: logEntry.visitor_message,
+          bot_reply: logEntry.bot_reply,
+          matched_rule: logEntry.matched_rule,
+        }
+        const fullPayload = {
+          ...corePayload,
+          ...(visitorInfoRef.current ?? {}),
+        }
+
+        void (async () => {
+          try {
+            const { error } = await client.from('chat_logs').insert(fullPayload)
+            if (error) {
+              // Retry with core columns if tracking columns are not yet in the DB schema
+              const retry = await client.from('chat_logs').insert(corePayload)
+              if (retry.error) {
+                console.warn('[ChatSupport] Note: Supabase chat_logs table needs setup:', retry.error.message)
+              }
+            }
+          } catch (err) {
+            console.warn('[ChatSupport] Supabase insert failed:', err)
+          }
+        })()
       }
     }, delay)
   }

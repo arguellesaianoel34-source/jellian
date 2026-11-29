@@ -43,3 +43,21 @@ export interface SiteContentRow {
   value: unknown
   updated_at: string
 }
+
+export interface ChatLogRow {
+  id: string
+  session_id: string
+  visitor_message: string
+  bot_reply: string
+  matched_rule: string | null
+  created_at: string
+  ip_address?: string | null
+  city?: string | null
+  region?: string | null
+  country?: string | null
+  timezone?: string | null
+  device_type?: string | null
+  browser?: string | null
+  os?: string | null
+  screen_size?: string | null
+}
