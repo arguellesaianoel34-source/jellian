@@ -11,7 +11,6 @@ import { ResumeModal } from './components/ResumeModal'
 import { Services } from './components/Services'
 import { Skills } from './components/Skills'
 import { Tools } from './components/Tools'
-import { WelcomeVoice } from './components/WelcomeVoice'
 
 export default function App() {
   return (
@@ -31,7 +30,6 @@ export default function App() {
       <Footer />
       <ResumeModal />
       <ChatSupport />
-      <WelcomeVoice />
     </>
   )
 }
