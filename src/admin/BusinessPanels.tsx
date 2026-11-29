@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import {
   Calendar,
   Check,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   DollarSign,
   Plus,
@@ -37,6 +39,43 @@ export function AppointmentsPanel({
   const [avail, setAvail] = useState<AvailabilitySettings>(availability)
   const [savingAvail, setSavingAvail] = useState(false)
   const [savedAvail, setSavedAvail] = useState(false)
+  const [calMonth, setCalMonth] = useState(() => {
+    const now = new Date()
+    return new Date(now.getFullYear(), now.getMonth(), 1)
+  })
+  const [selectedDate, setSelectedDate] = useState<string | null>(null)
+
+  const bookingsByDate = useMemo(() => {
+    const map = new Map<string, AppointmentRow[]>()
+    appointments.forEach((apt) => {
+      if (!apt.preferred_date) return
+      const existing = map.get(apt.preferred_date) ?? []
+      map.set(apt.preferred_date, [...existing, apt])
+    })
+    return map
+  }, [appointments])
+
+  const calendarDays = useMemo(() => {
+    const year = calMonth.getFullYear()
+    const month = calMonth.getMonth()
+    const firstWeekday = new Date(year, month, 1).getDay()
+    const daysInMonth = new Date(year, month + 1, 0).getDate()
+    const cells: Array<{ dateStr: string | null; day: number | null }> = []
+    for (let i = 0; i < firstWeekday; i++) cells.push({ dateStr: null, day: null })
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+      cells.push({ dateStr, day: d })
+    }
+    return cells
+  }, [calMonth])
+
+  const visibleAppointments = useMemo(
+    () =>
+      selectedDate
+        ? appointments.filter((a) => a.preferred_date === selectedDate)
+        : appointments,
+    [appointments, selectedDate],
+  )
 
   const handleSaveAvail = async (e: FormEvent) => {
     e.preventDefault()
@@ -137,22 +176,116 @@ export function AppointmentsPanel({
         </div>
       </form>
 
-      {/* Consultation Requests List */}
+      {/* Consultation Bookings Calendar + List */}
       <section className="rounded-2xl border border-line bg-surface p-6">
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-display text-lg text-ink">Consultation Bookings</h3>
-            <p className="text-xs text-ink-dim">{appointments.length} total request(s)</p>
+            <h3 className="font-display text-lg text-ink">Consultation Bookings Calendar</h3>
+            <p className="text-xs text-ink-dim">
+              Highlighted dates have scheduled calls (PH Time base) — click a date to filter
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {selectedDate && (
+              <button
+                type="button"
+                onClick={() => setSelectedDate(null)}
+                className="rounded-full border border-line px-3 py-1.5 text-xs font-semibold text-brand hover:border-brand"
+              >
+                Show All ({appointments.length})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                setCalMonth(new Date(calMonth.getFullYear(), calMonth.getMonth() - 1, 1))
+              }
+              aria-label="Previous month"
+              className="rounded-full border border-line p-1.5 text-ink-dim hover:border-brand hover:text-ink"
+            >
+              <ChevronLeft size={15} />
+            </button>
+            <span className="min-w-[130px] text-center text-xs font-semibold text-ink">
+              {calMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setCalMonth(new Date(calMonth.getFullYear(), calMonth.getMonth() + 1, 1))
+              }
+              aria-label="Next month"
+              className="rounded-full border border-line p-1.5 text-ink-dim hover:border-brand hover:text-ink"
+            >
+              <ChevronRight size={15} />
+            </button>
           </div>
         </div>
 
-        {appointments.length === 0 ? (
+        {/* Month Grid */}
+        <div className="mb-6 grid grid-cols-7 gap-1.5">
+          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((wd) => (
+            <div key={wd} className="pb-1 text-center text-[11px] font-semibold text-ink-dim">
+              {wd}
+            </div>
+          ))}
+          {calendarDays.map((cell, idx) => {
+            if (!cell.dateStr || !cell.day) {
+              return <div key={`empty-${idx}`} className="h-14 rounded-xl bg-bg/30" />
+            }
+            const dayBookings = bookingsByDate.get(cell.dateStr) ?? []
+            const hasBooking = dayBookings.length > 0
+            const isSelected = selectedDate === cell.dateStr
+            const hasPending = dayBookings.some((b) => b.status === 'pending')
+            return (
+              <button
+                key={cell.dateStr}
+                type="button"
+                onClick={() =>
+                  setSelectedDate(isSelected ? null : cell.dateStr)
+                }
+                className={`flex h-14 flex-col items-start justify-between rounded-xl border p-1.5 text-left transition-all ${
+                  isSelected
+                    ? 'border-brand bg-brand/15 ring-2 ring-brand/25'
+                    : hasBooking
+                      ? hasPending
+                        ? 'border-amber-500/40 bg-amber-500/10 hover:border-brand'
+                        : 'border-emerald-500/40 bg-emerald-500/10 hover:border-brand'
+                      : 'border-line bg-bg/50 hover:border-brand/50'
+                }`}
+              >
+                <span className="text-xs font-semibold text-ink">{cell.day}</span>
+                {hasBooking && (
+                  <span
+                    className={`w-full truncate rounded px-1 py-0.5 text-[10px] font-semibold ${
+                      hasPending
+                        ? 'bg-amber-500/20 text-amber-400'
+                        : 'bg-emerald-500/20 text-emerald-400'
+                    }`}
+                  >
+                    {dayBookings.length} call{dayBookings.length > 1 ? 's' : ''}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="mb-3 flex items-center justify-between border-t border-line pt-4">
+          <h4 className="text-sm font-semibold text-ink">
+            {selectedDate ? `Bookings on ${selectedDate}` : 'All Consultation Bookings'}
+          </h4>
+          <span className="text-xs text-ink-dim">
+            {visibleAppointments.length} booking{visibleAppointments.length !== 1 ? 's' : ''}
+          </span>
+        </div>
+
+        {visibleAppointments.length === 0 ? (
           <p className="rounded-xl border border-dashed border-line py-10 text-center text-sm text-ink-dim">
-            No consultation requests yet.
+            {selectedDate ? `No bookings on ${selectedDate}.` : 'No consultation requests yet.'}
           </p>
         ) : (
           <div className="flex flex-col divide-y divide-line">
-            {appointments.map((apt) => (
+            {visibleAppointments.map((apt) => (
               <div
                 key={apt.id}
                 className="flex flex-wrap items-start justify-between gap-4 py-4 first:pt-0 last:pb-0"
@@ -166,13 +299,13 @@ export function AppointmentsPanel({
                     </span>
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-ink-dim">
-                    <span className="inline-flex items-center gap-1">
+                    <span className="inline-flex items-center gap-1 font-medium text-ink">
                       <Calendar size={12} className="text-brand" />
                       {apt.preferred_date}
                     </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Clock size={12} className="text-brand" />
-                      {apt.preferred_time} ({apt.timezone})
+                    <span className="inline-flex items-center gap-1 font-mono font-semibold text-brand">
+                      <Clock size={12} />
+                      {apt.preferred_time}
                     </span>
                   </div>
                   {apt.notes && <p className="mt-2 text-xs text-ink-dim">{apt.notes}</p>}

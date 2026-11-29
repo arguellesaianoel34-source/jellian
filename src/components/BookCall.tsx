@@ -1,35 +1,63 @@
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { Calendar, CheckCircle2, Clock, Globe, Send } from 'lucide-react'
 import { isSupabaseConfigured, supabase, type AppointmentRow } from '../lib/supabase'
+import {
+  CLIENT_TIMEZONES,
+  PH_BASE_SLOTS,
+  PH_TIMEZONE,
+  convertPhSlotToTimezone,
+} from '../lib/timezone'
 import { usePortfolioCMS } from '../lib/useSiteContent'
 import { SectionHeading } from './SectionHeading'
 
-const TIME_SLOTS = [
-  '09:00 AM',
-  '10:30 AM',
-  '01:00 PM',
-  '03:00 PM',
-  '05:00 PM',
-  '08:00 PM',
-  '10:00 PM',
-]
+function getTodayPhDate(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: PH_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date())
+}
 
 export function BookCall() {
   const { availability, services } = usePortfolioCMS()
+  const detectedTz = useMemo(() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || PH_TIMEZONE
+    } catch {
+      return PH_TIMEZONE
+    }
+  }, [])
+
+  const timezoneOptions = useMemo(() => {
+    if (CLIENT_TIMEZONES.some((t) => t.value === detectedTz)) return CLIENT_TIMEZONES
+    return [{ value: detectedTz, label: `Detected (${detectedTz})` }, ...CLIENT_TIMEZONES]
+  }, [detectedTz])
+
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [service, setService] = useState(services[0]?.title ?? 'General VA Support')
-  const [date, setDate] = useState('')
-  const [time, setTime] = useState(TIME_SLOTS[0])
-  const [timezone, setTimezone] = useState(
-    () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC+8',
-  )
+  const [date, setDate] = useState(() => getTodayPhDate())
+  const [timezone, setTimezone] = useState(detectedTz)
+  const [selectedSlotId, setSelectedSlotId] = useState(PH_BASE_SLOTS[0].id)
   const [notes, setNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [booked, setBooked] = useState(false)
 
-  const todayMin = new Date().toISOString().split('T')[0]
+  const todayMin = getTodayPhDate()
+
+  const convertedSlots = useMemo(
+    () =>
+      PH_BASE_SLOTS.map((slot) => ({
+        ...slot,
+        converted: convertPhSlotToTimezone(date, slot.hour, slot.minute, timezone),
+      })),
+    [date, timezone],
+  )
+
+  const activeSlot =
+    convertedSlots.find((s) => s.id === selectedSlotId) ?? convertedSlots[0]
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -46,14 +74,20 @@ export function BookCall() {
     }
 
     setSubmitting(true)
+    const phTimeStr = `${activeSlot.converted.phLabel} PH`
+    const clientTimeStr =
+      timezone === PH_TIMEZONE
+        ? phTimeStr
+        : `${phTimeStr} (${activeSlot.converted.targetTime} ${timezone})`
+
     const entry: AppointmentRow = {
       id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       client_name: cleanName.slice(0, 120),
       client_email: cleanEmail.slice(0, 254),
       service_interest: service,
       preferred_date: date,
-      preferred_time: time,
-      timezone: timezone.trim() || 'UTC+8',
+      preferred_time: clientTimeStr,
+      timezone,
       notes: notes.trim().slice(0, 1000),
       status: 'pending',
       created_at: new Date().toISOString(),
@@ -123,7 +157,7 @@ export function BookCall() {
               </div>
               <div className="flex items-start gap-2.5 text-xs text-ink-dim">
                 <Globe size={14} className="mt-0.5 shrink-0 text-brand" />
-                <span>Base Timezone: {availability.timezone}</span>
+                <span>Base Schedule: Philippine Time (Asia/Manila, UTC+8)</span>
               </div>
             </div>
           </div>
@@ -135,8 +169,8 @@ export function BookCall() {
                 <CheckCircle2 size={40} className="mb-3 text-emerald-500" />
                 <h3 className="mb-2 font-display text-xl text-ink">Consultation Request Sent</h3>
                 <p className="mb-6 max-w-md text-sm text-ink-dim">
-                  Thank you! Your preferred date and time have been logged. I&apos;ll send a calendar
-                  invite to your email shortly.
+                  Thank you! Your preferred date and time ({activeSlot.converted.targetTime}{' '}
+                  {timezone} / {activeSlot.converted.phLabel} PH) have been logged.
                 </p>
                 <button
                   type="button"
@@ -197,9 +231,11 @@ export function BookCall() {
                   </select>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-3">
+                <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-ink-dim">Preferred Date</label>
+                    <label className="mb-1.5 block text-xs font-medium text-ink-dim">
+                      Preferred Date (PH Schedule)
+                    </label>
                     <input
                       type="date"
                       required
@@ -210,24 +246,57 @@ export function BookCall() {
                     />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-ink-dim">Preferred Time</label>
-                    <select value={time} onChange={(e) => setTime(e.target.value)} className={field}>
-                      {TIME_SLOTS.map((slot) => (
-                        <option key={slot} value={slot}>
-                          {slot}
+                    <label className="mb-1.5 block text-xs font-medium text-ink-dim">
+                      Your Timezone (auto-converts from PH Time)
+                    </label>
+                    <select
+                      value={timezone}
+                      onChange={(e) => setTimezone(e.target.value)}
+                      className={field}
+                    >
+                      {timezoneOptions.map((tz) => (
+                        <option key={tz.value} value={tz.value}>
+                          {tz.label}
                         </option>
                       ))}
                     </select>
                   </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium text-ink-dim">Your Timezone</label>
-                    <input
-                      type="text"
-                      value={timezone}
-                      onChange={(e) => setTimezone(e.target.value)}
-                      placeholder="EST / PST / UTC+8"
-                      className={field}
-                    />
+                </div>
+
+                {/* Available Time Slots */}
+                <div>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-medium text-ink-dim">
+                      Available Time Slots
+                    </label>
+                    <span className="text-[11px] text-ink-dim">
+                      Base: PH Time (UTC+8) → Converted to {timezone}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                    {convertedSlots.map((slot) => {
+                      const active = slot.id === activeSlot.id
+                      return (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          onClick={() => setSelectedSlotId(slot.id)}
+                          className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-all ${
+                            active
+                              ? 'border-brand bg-brand/10 text-ink ring-2 ring-brand/20'
+                              : 'border-line bg-bg text-ink-dim hover:border-brand/60 hover:text-ink'
+                          }`}
+                        >
+                          <span className="font-mono text-xs font-semibold text-ink">
+                            {slot.converted.targetTime}
+                          </span>
+                          <span className="text-[10px] text-ink-dim">
+                            {slot.converted.isDifferentDay ? `${slot.converted.targetDate} · ` : ''}
+                            {slot.converted.phLabel} PH
+                          </span>
+                        </button>
+                      )
+                    })}
                   </div>
                 </div>
 
@@ -253,7 +322,9 @@ export function BookCall() {
                   className="inline-flex items-center justify-center gap-2 rounded-full bg-brand px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-2 disabled:opacity-60"
                 >
                   <Send size={15} />
-                  {submitting ? 'Submitting…' : 'Request Consultation'}
+                  {submitting
+                    ? 'Submitting…'
+                    : `Request Call (${activeSlot.converted.targetTime} / ${activeSlot.converted.phLabel} PH)`}
                 </button>
               </form>
             )}
