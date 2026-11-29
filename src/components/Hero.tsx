@@ -1,9 +1,10 @@
 import { motion } from 'framer-motion'
 import { ChevronDown, Download, Mail, MapPin, Phone } from 'lucide-react'
-import { profile, stats } from '../data/content'
+import { stats } from '../data/content'
 import { useSiteProfile } from '../lib/useSiteContent'
 import { CountUp } from './CountUp'
 import { Parallax } from './Parallax'
+import { openResumeModal } from './ResumeModal'
 
 const container = {
   hidden: {},
@@ -20,7 +21,7 @@ export function Hero() {
   return (
     <section
       id="home"
-      className="container-full relative flex min-h-screen items-center overflow-hidden pb-20 pt-32"
+      className="container-full relative flex min-h-screen items-center overflow-hidden pb-16 pt-24 sm:pb-20 sm:pt-32"
     >
       {/* Background image with subtle blur and directional cream wash for crisp text readability */}
       <div aria-hidden className="absolute inset-0 -z-20">
@@ -55,6 +56,16 @@ export function Hero() {
       >
         {/* Left copy — editorial column */}
         <div className="max-w-2xl">
+          <motion.div
+            variants={item}
+            className="mb-5 inline-flex items-center gap-2 rounded-full border border-line bg-surface/90 px-3.5 py-1.5 text-xs font-medium text-ink-dim shadow-2xs backdrop-blur-sm"
+          >
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+            </span>
+            Available for Remote Work · Full-Time / Part-Time
+          </motion.div>
           <motion.p
             variants={item}
             className="rule-accent mb-6 text-sm font-medium uppercase tracking-[0.18em] text-brand"
@@ -63,39 +74,39 @@ export function Hero() {
           </motion.p>
           <motion.h1
             variants={item}
-            className="mb-8 font-display text-5xl font-normal leading-[1.06] tracking-tight text-ink sm:text-6xl lg:text-[4.75rem]"
+            className="mb-6 font-display text-4xl font-normal leading-[1.08] tracking-tight text-ink sm:mb-8 sm:text-6xl lg:text-[4.75rem]"
           >
             Hi, I'm <span className="italic text-brand">{liveProfile.firstName}</span>
             <br />
             Dela Cruz
           </motion.h1>
-          <motion.p variants={item} className="mb-10 max-w-xl text-lg font-medium leading-relaxed text-ink">
-            Detail-oriented Virtual Assistant with <strong className="font-bold text-brand">5+ years</strong>{' '}
-            helping businesses stay organized — from administrative support and customer service to
-            lead generation, CRM management, and social media.
+          <motion.p variants={item} className="mb-10 max-w-xl text-base font-medium leading-relaxed text-ink sm:text-lg">
+            I help founders, executives, and growing teams reclaim their time — handling{' '}
+            <strong className="font-bold text-brand">admin operations, CRM workflows, lead generation, and customer support</strong>{' '}
+            with 5+ years of proven reliability.
           </motion.p>
-          <motion.div variants={item} className="mb-14 flex flex-wrap items-center gap-4">
+          <motion.div variants={item} className="mb-10 flex flex-col gap-3 sm:mb-14 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
             <a
               href="#contact"
-              className="rounded-full bg-brand px-7 py-3.5 font-semibold text-white transition-colors hover:bg-brand-2"
+              className="rounded-full bg-brand px-7 py-3.5 text-center font-semibold text-white transition-colors hover:bg-brand-2"
             >
               Let's Work Together
             </a>
-            <a
-              href={profile.resumeUrl}
-              download={profile.resumeFilename}
-              className="group flex items-center gap-2 rounded-full border border-line px-7 py-3.5 font-semibold text-ink transition-colors hover:border-brand hover:text-brand"
+            <button
+              type="button"
+              onClick={openResumeModal}
+              className="group flex cursor-pointer items-center justify-center gap-2 rounded-full border border-line px-7 py-3.5 font-semibold text-ink transition-colors hover:border-brand hover:text-brand"
             >
-              <Download size={18} className="transition-transform group-hover:translate-y-0.5" /> Download Resume
-            </a>
+              <Download size={18} className="transition-transform group-hover:translate-y-0.5" /> View &amp; Download Resume
+            </button>
             <a
               href="#experience"
-              className="link-underline px-3 py-3.5 font-semibold text-ink-dim transition-colors hover:text-ink"
+              className="link-underline px-3 py-2.5 text-center font-semibold text-ink-dim transition-colors hover:text-ink sm:py-3.5"
             >
               View Experience
             </a>
           </motion.div>
-          <motion.div variants={item} className="flex flex-wrap gap-10 border-t border-line pt-8 sm:gap-16">
+          <motion.div variants={item} className="flex flex-wrap gap-6 border-t border-line pt-6 sm:gap-16 sm:pt-8">
             {stats.map((s) => (
               <div key={s.label} className="flex flex-col">
                 <CountUp value={s.value} className="font-display text-4xl font-semibold text-ink" />
@@ -109,7 +120,7 @@ export function Hero() {
         <Parallax offset={-36} className="w-full">
         <motion.div
           variants={item}
-          className="mx-auto w-full max-w-md rounded-2xl border border-line bg-surface/95 p-9 shadow-md backdrop-blur-md"
+          className="mx-auto w-full max-w-md rounded-2xl border border-line bg-surface/95 p-6 shadow-md backdrop-blur-md sm:p-9"
         >
           <div className="mx-auto mb-6 h-24 w-24 overflow-hidden rounded-full border-2 border-brand/25 bg-surface shadow-sm">
             <img
@@ -122,13 +133,16 @@ export function Hero() {
           <p className="mb-7 text-center font-medium text-brand">{liveProfile.role}</p>
           <ul className="mb-7 space-y-3.5 text-left text-sm text-ink-dim">
             <li className="flex items-center gap-3">
-              <MapPin size={18} className="shrink-0 text-brand" /> {liveProfile.location}
+              <MapPin size={18} className="shrink-0 text-brand" />
+              <span className="min-w-0 break-words">{liveProfile.location}</span>
             </li>
             <li className="flex items-center gap-3">
-              <Mail size={18} className="shrink-0 text-brand" /> {liveProfile.email}
+              <Mail size={18} className="shrink-0 text-brand" />
+              <span className="min-w-0 break-all">{liveProfile.email}</span>
             </li>
             <li className="flex items-center gap-3">
-              <Phone size={18} className="shrink-0 text-brand" /> {liveProfile.phone}
+              <Phone size={18} className="shrink-0 text-brand" />
+              <span className="min-w-0 break-words">{liveProfile.phone}</span>
             </li>
           </ul>
           <a

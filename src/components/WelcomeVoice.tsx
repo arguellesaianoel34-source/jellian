@@ -69,14 +69,14 @@ export function WelcomeVoice() {
   if (!supported) return null
 
   return (
-    <div className="fixed bottom-6 left-6 z-50 flex flex-col items-start gap-3">
+    <div className="fixed bottom-4 left-4 z-50 flex flex-col items-start gap-3 sm:bottom-6 sm:left-6">
       <AnimatePresence>
         {showPrompt && (
           <motion.div
             initial={{ opacity: 0, y: 10, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.95 }}
-            className="relative max-w-[15rem] rounded-2xl border border-line bg-surface p-4 pr-8 text-sm shadow-lg"
+            className="relative max-w-[13.5rem] rounded-2xl border border-line bg-surface p-4 pr-8 text-sm shadow-lg sm:max-w-[15rem]"
           >
             <button
               onClick={dismissPrompt}
@@ -103,7 +103,7 @@ export function WelcomeVoice() {
         whileHover={{ scale: 1.08 }}
         whileTap={{ scale: 0.92 }}
         aria-label={speaking ? 'Stop welcome voice' : 'Play welcome voice'}
-        className="relative grid h-14 w-14 place-items-center rounded-full bg-brand text-white shadow-lg shadow-brand/30 transition-colors hover:bg-brand-2"
+        className="relative grid h-12 w-12 place-items-center rounded-full bg-brand text-white shadow-lg shadow-brand/30 transition-colors hover:bg-brand-2 sm:h-14 sm:w-14"
       >
         {/* Pulsing ring while speaking */}
         {speaking && (

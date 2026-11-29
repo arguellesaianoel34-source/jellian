@@ -127,7 +127,7 @@ export function ChatSupport() {
   }
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end gap-3">
+    <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-3 sm:bottom-6 sm:right-6">
       <AnimatePresence>
         {open && (
           <motion.section
@@ -136,7 +136,7 @@ export function ChatSupport() {
             exit={{ opacity: 0, y: 14, scale: 0.96 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             aria-label="Chat support"
-            className="flex w-[calc(100vw-3rem)] max-w-sm flex-col overflow-hidden rounded-3xl border border-line bg-surface shadow-2xl"
+            className="flex w-[calc(100vw-2rem)] max-w-sm flex-col overflow-hidden rounded-3xl border border-line bg-surface shadow-2xl"
           >
             {/* Header */}
             <div className="flex items-center justify-between bg-brand px-5 py-4 text-white">
@@ -160,7 +160,7 @@ export function ChatSupport() {
             {/* Messages */}
             <div
               ref={listRef}
-              className="flex max-h-72 flex-col gap-3 overflow-y-auto bg-bg/50 p-4"
+              className="flex max-h-[45vh] flex-col gap-3 overflow-y-auto bg-bg/50 p-4 sm:max-h-72"
             >
               {messages.map((m) => (
                 <div

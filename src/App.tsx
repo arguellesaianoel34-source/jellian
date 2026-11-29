@@ -6,6 +6,7 @@ import { Footer } from './components/Footer'
 import { Hero } from './components/Hero'
 import { Navbar } from './components/Navbar'
 import { Rating } from './components/Rating'
+import { ResumeModal } from './components/ResumeModal'
 import { Services } from './components/Services'
 import { Skills } from './components/Skills'
 import { Tools } from './components/Tools'
@@ -26,6 +27,7 @@ export default function App() {
         <Contact />
       </main>
       <Footer />
+      <ResumeModal />
       <ChatSupport />
       <WelcomeVoice />
     </>

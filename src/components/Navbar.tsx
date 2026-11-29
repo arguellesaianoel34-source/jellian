@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useScroll } from 'framer-motion'
 import { Download, Menu, X } from 'lucide-react'
-import { navLinks, profile } from '../data/content'
+import { navLinks } from '../data/content'
+import { useSiteProfile } from '../lib/useSiteContent'
+import { openResumeModal } from './ResumeModal'
 
 export function Navbar() {
+  const liveProfile = useSiteProfile()
   const [scrolled, setScrolled] = useState(false)
   const [open, setOpen] = useState(false)
+  const [activeSection, setActiveSection] = useState<string>('')
+  const { scrollYProgress } = useScroll()
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 20)
@@ -14,40 +19,72 @@ export function Navbar() {
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
+  useEffect(() => {
+    const ids = navLinks.map((l) => l.href.replace('#', ''))
+    const sections = ids
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => Boolean(el))
+    if (sections.length === 0) return
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0]
+        if (visible?.target.id) setActiveSection(`#${visible.target.id}`)
+      },
+      { rootMargin: '-35% 0px -50% 0px', threshold: [0.1, 0.4] },
+    )
+    sections.forEach((s) => observer.observe(s))
+    return () => observer.disconnect()
+  }, [])
+
   return (
     <motion.header
       initial={{ y: -80, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
       className={`fixed inset-x-0 top-0 z-50 transition-all duration-300 ${
-        scrolled ? 'border-b border-line bg-white/80 backdrop-blur-xl' : ''
+        scrolled ? 'border-b border-line bg-white/85 backdrop-blur-xl' : ''
       }`}
     >
+      {/* Reading scroll progress bar */}
+      <motion.div
+        aria-hidden
+        style={{ scaleX: scrollYProgress }}
+        className="h-[2px] origin-left bg-brand"
+      />
+
       <div className="container-full flex items-center justify-between py-4">
         <a href="#home" className="font-display text-xl font-bold transition-opacity hover:opacity-70">
-          {profile.firstName}
+          {liveProfile.firstName}
           <span className="text-brand">.</span>
         </a>
 
         {/* Desktop links */}
         <nav className="hidden items-center gap-8 md:flex">
-          {navLinks.map((link) => (
-            <a
-              key={link.href}
-              href={link.href}
-              className="link-underline text-sm font-medium text-ink-dim transition-colors hover:text-ink"
-            >
-              {link.label}
-            </a>
-          ))}
-          <motion.a
-            href={profile.resumeUrl}
-            download={profile.resumeFilename}
+          {navLinks.map((link) => {
+            const isActive = activeSection === link.href
+            return (
+              <a
+                key={link.href}
+                href={link.href}
+                className={`link-underline text-sm font-medium transition-colors ${
+                  isActive ? 'text-brand' : 'text-ink-dim hover:text-ink'
+                }`}
+              >
+                {link.label}
+              </a>
+            )
+          })}
+          <motion.button
+            type="button"
+            onClick={openResumeModal}
             whileTap={{ scale: 0.95 }}
             className="group flex items-center gap-1.5 rounded-full border border-line px-4 py-2.5 text-sm font-semibold text-ink-dim transition-colors hover:border-brand hover:text-ink"
           >
             <Download size={16} className="transition-transform group-hover:translate-y-0.5" /> Resume
-          </motion.a>
+          </motion.button>
           <a
             href="#contact"
             className="rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-2"
@@ -89,14 +126,16 @@ export function Navbar() {
                 {link.label}
               </motion.a>
             ))}
-            <a
-              href={profile.resumeUrl}
-              download={profile.resumeFilename}
-              onClick={() => setOpen(false)}
-              className="mt-1 flex items-center gap-2 rounded-lg border border-line px-2 py-2 font-semibold text-ink transition-colors hover:bg-surface-2"
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                openResumeModal()
+              }}
+              className="mt-1 flex items-center gap-2 rounded-lg border border-line px-2 py-2 text-left font-semibold text-ink transition-colors hover:bg-surface-2"
             >
-              <Download size={16} /> Download Resume
-            </a>
+              <Download size={16} /> View &amp; Download Resume
+            </button>
           </motion.nav>
         )}
       </AnimatePresence>
